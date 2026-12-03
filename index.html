@@ -1,0 +1,3848 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>변종 체스 통합 에디션 · Variant Chess</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --inner-light: #e2d5be;
+    --inner-dark: #a68263;
+    --outer-light: #9ca3af;
+    --outer-dark: #6b7280;
+    --accent: #38bdf8;
+    --gold: #fbbf24;
+    --danger: #ef4444;
+    --success: #22c55e;
+    --purple: #a855f7;
+    --teal: #14b8a6;
+    --king-blue: #3b82f6;
+    --queen-red: #f43f5e;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 14px;
+  }
+
+  .app {
+    display: grid;
+    grid-template-columns: 270px minmax(340px, 640px) 295px;
+    gap: 15px;
+    width: 100%;
+    max-width: 1250px;
+    align-items: start;
+  }
+
+  .col-left   { display: flex; flex-direction: column; gap: 11px; }
+  .col-center { display: flex; flex-direction: column; gap: 9px; }
+  .col-right  { display: flex; flex-direction: column; gap: 11px; }
+
+  @media (max-width: 1140px) {
+    .app { grid-template-columns: 1fr; max-width: 660px; }
+    .col-center { order: 1; }
+    .col-right  { order: 2; }
+    .col-left   { order: 3; }
+  }
+
+  /* Merged 1-Line Turn + Clocks HUD */
+  .hud-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
+    background: var(--panel);
+    border: 2px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 7px 11px;
+    transition: all 0.2s;
+  }
+  .hud-bar.state-my-turn {
+    border-color: var(--success);
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.1), var(--panel) 30%, var(--panel) 70%, rgba(34, 197, 94, 0.1));
+  }
+  .hud-bar.state-opp-turn { border-color: #475569; }
+  .hud-bar.state-my-interrupt {
+    border-color: var(--gold);
+    background: linear-gradient(90deg, rgba(251, 191, 36, 0.16), var(--panel));
+  }
+  .hud-bar.state-opp-interrupt { border-color: rgba(251, 191, 36, 0.45); }
+
+  .clock-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 7px;
+    padding: 5px 10px;
+    transition: all 0.2s;
+  }
+  .clock-chip.running {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.12);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  }
+  .clock-chip.running.interrupt-clock {
+    border-color: var(--gold);
+    background: rgba(251, 191, 36, 0.14);
+  }
+  .clock-chip.low-time {
+    border-color: var(--danger);
+    background: rgba(239, 68, 68, 0.16);
+  }
+  .clock-chip-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .clock-chip.running .clock-chip-left { color: var(--text); }
+  .clock-time {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .clock-chip.low-time .clock-time { color: #fca5a5; }
+  .role-tag {
+    font-size: 0.65rem;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: #334155;
+    color: #cbd5e1;
+  }
+  .role-tag.me { background: rgba(56, 189, 248, 0.24); color: #7dd3fc; }
+
+  .hud-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    text-align: center;
+  }
+  .hud-turn-text {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .status-pill {
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #334155;
+    color: var(--text);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .status-pill.my-turn { background: rgba(34, 197, 94, 0.2); color: #86efac; border: 1px solid var(--success); }
+  .status-pill.check { background: rgba(239, 68, 68, 0.24); color: #fca5a5; border: 1px solid var(--danger); }
+  .status-pill.redeploy { background: rgba(251, 191, 36, 0.24); color: #fde68a; border: 1px solid var(--gold); }
+  .status-pill.gameover { background: rgba(168, 85, 247, 0.25); color: #e9d5ff; border: 1px solid var(--purple); }
+
+  .turn-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid #64748b;
+    flex-shrink: 0;
+  }
+  .turn-dot.w { background: #ffffff; border-color: #cbd5e1; }
+  .turn-dot.b { background: #111827; border-color: #94a3b8; }
+
+  /* Transport Bar */
+  .transport-bar {
+    display: none;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-size: 0.82rem;
+  }
+  .transport-bar.active { display: flex; }
+  .transport-bar strong { color: var(--accent); margin-right: 4px; }
+  .t-btn {
+    background: #1e293b;
+    color: var(--text);
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 0.78rem;
+    cursor: pointer;
+  }
+  .t-btn.selected { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+
+  /* Board Wrapper & Dynamic Grid */
+  .board-wrapper {
+    position: relative;
+    background: var(--panel);
+    border: 3px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 10px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .board-wrapper.state-my-turn { border-color: var(--success); box-shadow: 0 0 18px rgba(34, 197, 94, 0.2); }
+  .board-wrapper.state-opp-turn { border-color: #334155; }
+  .board-wrapper.state-my-interrupt { border-color: var(--gold); box-shadow: 0 0 22px rgba(251, 191, 36, 0.35); }
+  .board-wrapper.state-opp-interrupt { border-color: rgba(251, 191, 36, 0.4); }
+
+  .board-grid {
+    display: grid;
+    width: 100%;
+    user-select: none;
+    margin: 0 auto;
+  }
+
+  .coord {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .sq {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: clamp(18px, 3.6vw, 37px);
+    transition: filter 0.1s;
+  }
+  .sq.inner.light { background: var(--inner-light); }
+  .sq.inner.dark  { background: var(--inner-dark); }
+  .sq.outer.light { background: var(--outer-light); }
+  .sq.outer.dark  { background: var(--outer-dark); }
+
+  .sq.border-top    { box-shadow: inset 0 2px 0 0 rgba(15, 23, 42, 0.55); }
+  .sq.border-bottom { box-shadow: inset 0 -2px 0 0 rgba(15, 23, 42, 0.55); }
+  .sq.border-left   { box-shadow: inset 2px 0 0 0 rgba(15, 23, 42, 0.55); }
+  .sq.border-right  { box-shadow: inset -2px 0 0 0 rgba(15, 23, 42, 0.55); }
+
+  .sq.last-from { background: rgba(251, 191, 36, 0.42) !important; }
+  .sq.last-to   { background: rgba(251, 191, 36, 0.58) !important; }
+  .sq.selected  { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 2; }
+  .sq.inspected { outline: 2px dashed rgba(248, 250, 252, 0.85); outline-offset: -2px; z-index: 2; }
+  .sq.passenger-hl { outline: 3px dashed var(--accent); outline-offset: -3px; z-index: 2; }
+  .sq.in-check  { background: rgba(239, 68, 68, 0.72) !important; }
+  .sq.redeploy-target {
+    outline: 2px solid var(--gold);
+    outline-offset: -2px;
+    background: rgba(251, 191, 36, 0.35) !important;
+    cursor: pointer !important;
+  }
+  .sq.redeploy-target:hover { background: rgba(251, 191, 36, 0.68) !important; }
+
+  .move-dot {
+    width: 30%;
+    height: 30%;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.45);
+    pointer-events: none;
+  }
+  .move-dot.special-knight { background: rgba(168, 85, 247, 0.88); width: 34%; height: 34%; box-shadow: 0 0 6px var(--purple); }
+  .move-dot.special-bishop { background: rgba(20, 184, 166, 0.92); width: 34%; height: 34%; box-shadow: 0 0 6px var(--teal); }
+  .move-dot.special-transport { background: rgba(56, 189, 248, 0.92); width: 34%; height: 34%; box-shadow: 0 0 6px var(--accent); }
+  .move-dot.special-castle { background: rgba(34, 197, 94, 0.88); width: 34%; height: 34%; }
+
+  .capture-ring {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    border: 4px solid rgba(239, 68, 68, 0.78);
+    pointer-events: none;
+  }
+  .capture-ring.special-knight { border-color: rgba(168, 85, 247, 0.92); }
+  .capture-ring.special-transport { border-color: rgba(56, 189, 248, 0.95); }
+
+  .piece {
+    line-height: 1;
+    pointer-events: none;
+    z-index: 1;
+    font-family: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', serif;
+  }
+  .piece.w {
+    color: #ffffff;
+    text-shadow: 0 1px 2px #000, 0 0 3px #000, 1px 0 1px #000, -1px 0 1px #000;
+  }
+  .piece.b {
+    color: #111827;
+    text-shadow: 0 0 2px rgba(255,255,255,0.75);
+  }
+
+  /* RP Faction Visual Ring & Badge */
+  .faction-ring {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .faction-ring.king  { border: 2px solid rgba(59, 130, 246, 0.85); background: rgba(59, 130, 246, 0.12); }
+  .faction-ring.queen { border: 2px solid rgba(244, 63, 94, 0.85); background: rgba(244, 63, 94, 0.12); }
+
+  .faction-badge {
+    position: absolute;
+    bottom: 2px;
+    left: 2px;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 0 3px;
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 3;
+    line-height: 1.2;
+  }
+  .faction-badge.king  { background: var(--king-blue); color: #fff; }
+  .faction-badge.queen { background: var(--queen-red); color: #fff; }
+
+  .passive-tag {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 3px;
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 3;
+    line-height: 1.1;
+  }
+  .passive-tag.q-nerf  { background: var(--danger); color: #fff; }
+  .passive-tag.n-boost { background: var(--purple); color: #fff; }
+  .passive-tag.b-step  { background: var(--teal); color: #0f172a; }
+  .passive-tag.r-trans { background: var(--accent); color: #0f172a; }
+  .passive-tag.rp-king  { background: var(--king-blue); color: #fff; }
+  .passive-tag.rp-queen { background: var(--queen-red); color: #fff; }
+
+  /* Online Lobby Ready Overlay */
+  .lobby-overlay {
+    display: none;
+    position: absolute;
+    inset: 10px;
+    background: rgba(15, 23, 42, 0.91);
+    backdrop-filter: blur(4px);
+    border-radius: 8px;
+    z-index: 25;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 22px;
+    text-align: center;
+    gap: 14px;
+  }
+  .lobby-overlay.open { display: flex; }
+  .lobby-title { font-size: 1.18rem; font-weight: 800; color: var(--text); }
+  .lobby-summary {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 9px;
+    padding: 10px 14px;
+    width: 100%;
+    max-width: 440px;
+    font-size: 0.82rem;
+    color: #cbd5e1;
+    line-height: 1.6;
+  }
+  .lobby-summary strong { color: var(--accent); }
+  .lobby-players {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width: 100%;
+    max-width: 440px;
+  }
+  .lobby-slot {
+    background: #1e293b;
+    border: 2px solid #334155;
+    border-radius: 9px;
+    padding: 10px;
+  }
+  .lobby-slot.ready { border-color: var(--success); background: rgba(34, 197, 94, 0.12); }
+  .lobby-slot-name { font-size: 0.84rem; font-weight: 700; margin-bottom: 4px; }
+  .lobby-slot-state { font-size: 0.78rem; color: var(--muted); font-weight: 700; }
+  .lobby-slot.ready .lobby-slot-state { color: #86efac; }
+  .lobby-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+  /* Room Options Card (Center Bottom) */
+  .options-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 11px 13px;
+  }
+  .opt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 9px;
+    flex-wrap: wrap;
+  }
+  .mode-seg { display: flex; gap: 5px; }
+  .mode-pill {
+    background: #0f172a;
+    color: var(--muted);
+    border: 1px solid #334155;
+    border-radius: 7px;
+    padding: 5px 11px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .mode-pill.active {
+    background: rgba(56, 189, 248, 0.18);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .mode-pill:disabled { opacity: 0.5; cursor: not-allowed; }
+  .opt-lock-note { font-size: 0.72rem; color: var(--muted); }
+
+  .sub-opts {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .opt-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 0.78rem;
+  }
+  .opt-row-label {
+    font-weight: 700;
+    color: var(--muted);
+    font-size: 0.74rem;
+    min-width: 64px;
+  }
+  .size-btn {
+    background: #1e293b;
+    color: var(--muted);
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .size-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  .size-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .chk-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chk-label input { accent-color: var(--accent); cursor: pointer; }
+  .chk-label.disabled { opacity: 0.55; cursor: not-allowed; }
+
+  /* Generic Cards */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 12px;
+  }
+  .card-title {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .collapse-btn {
+    background: #0f172a;
+    color: var(--muted);
+    border: 1px solid #334155;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .collapse-btn:hover { color: var(--text); border-color: var(--accent); }
+
+  /* Language Toggle Pill */
+  .lang-toggle {
+    display: inline-flex;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .lang-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    padding: 2px 7px;
+    font-size: 0.69rem;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .lang-btn.active {
+    background: var(--accent);
+    color: #0f172a;
+  }
+
+  /* Controls */
+  .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .controls-grid .full-span { grid-column: 1 / -1; }
+
+  .btn {
+    background: #334155;
+    color: var(--text);
+    border: 1px solid #475569;
+    border-radius: 7px;
+    padding: 7px 8px;
+    font-size: 0.79rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: #475569; }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+  .btn.primary:hover:not(:disabled) { background: #7dd3fc; }
+  .btn.success { background: var(--success); color: #052e16; border-color: var(--success); font-weight: 800; }
+  .btn.rules-btn { background: rgba(56, 189, 248, 0.14); border-color: var(--accent); color: #7dd3fc; font-weight: 700; }
+  .btn.rules-btn:hover { background: rgba(56, 189, 248, 0.25); }
+  .btn.danger { background: rgba(239, 68, 68, 0.2); border-color: var(--danger); color: #fca5a5; }
+  .btn.sm { padding: 5px 8px; font-size: 0.74rem; }
+
+  /* Stocks, Caps, Factions */
+  .stock-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stock-box {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 7px;
+    text-align: center;
+  }
+  .stock-box.active-turn { border-color: var(--accent); }
+  .stock-label { font-size: 0.72rem; color: var(--muted); }
+  .stock-dots { font-size: 0.98rem; letter-spacing: 3px; color: var(--gold); margin: 2px 0; }
+  .stock-num { font-size: 0.75rem; color: var(--text); font-weight: 600; }
+
+  .cap-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .cap-item {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 6px 2px;
+    text-align: center;
+  }
+  .cap-item.full { border-color: #64748b; }
+  .cap-item.over { border-color: var(--danger); background: rgba(239, 68, 68, 0.12); }
+  .cap-icon { font-size: 1.08rem; line-height: 1.1; }
+  .cap-val { font-size: 0.77rem; font-weight: 700; margin-top: 2px; }
+  .cap-item.over .cap-val { color: #fca5a5; }
+
+  .faction-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .fstat-box {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 8px;
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+  .fstat-box.king-side  { border-top: 3px solid var(--king-blue); }
+  .fstat-box.queen-side { border-top: 3px solid var(--queen-red); }
+
+  /* Log Box */
+  .log-box {
+    height: 235px;
+    overflow-y: auto;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 7px 9px;
+    font-size: 0.77rem;
+    line-height: 1.5;
+  }
+  .log-entry { border-bottom: 1px solid rgba(51, 65, 85, 0.45); padding: 3px 0; }
+  .log-entry:last-child { border-bottom: none; }
+  .log-num { color: var(--muted); margin-right: 4px; font-weight: 600; }
+  .tag {
+    display: inline-block;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 4px;
+    margin-left: 3px;
+    vertical-align: middle;
+  }
+  .tag.trans { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+  .tag.promo { background: rgba(34,197,94,0.2); color: #86efac; }
+  .tag.over  { background: rgba(239,68,68,0.2); color: #fca5a5; }
+  .tag.redep { background: rgba(251,191,36,0.2); color: #fde68a; }
+  .tag.spec  { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+  .tag.rp-k  { background: rgba(59,130,246,0.25); color: #93c5fd; }
+  .tag.rp-q  { background: rgba(244,63,94,0.25); color: #fda4af; }
+
+  /* Lobby Panel (Right Top) */
+  .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
+  .tab-btn {
+    background: #0f172a;
+    color: var(--muted);
+    border: 1px solid #334155;
+    border-radius: 7px;
+    padding: 6px 3px;
+    font-size: 0.73rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .tab-btn.active { background: rgba(56, 189, 248, 0.16); color: var(--accent); border-color: var(--accent); }
+  .net-row { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
+  .net-row:last-child { margin-bottom: 0; }
+  .input, .select {
+    background: #0f172a;
+    color: var(--text);
+    border: 1px solid #475569;
+    border-radius: 7px;
+    padding: 6px 8px;
+    font-size: 0.79rem;
+    width: 100%;
+    outline: none;
+  }
+  .room-code-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #0f172a;
+    border: 1px dashed var(--accent);
+    border-radius: 7px;
+    padding: 6px 9px;
+    margin-bottom: 7px;
+  }
+  .room-code-val {
+    font-family: ui-monospace, monospace;
+    font-size: 0.98rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+  }
+  .conn-status { font-size: 0.73rem; display: flex; align-items: center; gap: 5px; color: var(--muted); }
+  .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+  .conn-dot.ok { background: var(--success); box-shadow: 0 0 6px var(--success); }
+  .conn-dot.wait { background: var(--gold); }
+  .conn-dot.err { background: var(--danger); }
+
+  /* Piece Inspector (Right Middle) */
+  .inspector-body {
+    min-height: 225px;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .inspector-body.collapsed { display: none; }
+  .insp-empty { margin: auto; text-align: center; color: var(--muted); font-size: 0.8rem; line-height: 1.55; padding: 8px; }
+  .insp-header { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #1e293b; padding-bottom: 8px; }
+  .insp-icon {
+    font-size: 1.9rem; line-height: 1; width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: #1e293b; border-radius: 8px; flex-shrink: 0;
+  }
+  .insp-title { font-size: 0.92rem; font-weight: 800; color: var(--text); }
+  .insp-sub { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
+  .insp-status {
+    font-size: 0.77rem; font-weight: 700; padding: 6px 9px; border-radius: 6px;
+    background: #1e293b; color: var(--muted); border-left: 3px solid #475569;
+  }
+  .insp-status.active-good   { background: rgba(56, 189, 248, 0.12); color: #7dd3fc; border-left-color: var(--accent); }
+  .insp-status.active-purple { background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border-left-color: var(--purple); }
+  .insp-status.active-teal   { background: rgba(20, 184, 166, 0.15); color: #5eead4; border-left-color: var(--teal); }
+  .insp-status.active-warn   { background: rgba(239, 68, 68, 0.15); color: #fca5a5; border-left-color: var(--danger); }
+  .insp-status.active-king   { background: rgba(59, 130, 246, 0.16); color: #93c5fd; border-left-color: var(--king-blue); }
+  .insp-status.active-queen  { background: rgba(244, 63, 94, 0.16); color: #fda4af; border-left-color: var(--queen-red); }
+
+  .insp-quote {
+    font-size: 0.78rem;
+    font-style: italic;
+    color: #fde68a;
+    background: rgba(251, 191, 36, 0.08);
+    border-radius: 6px;
+    padding: 6px 9px;
+    line-height: 1.45;
+  }
+  .insp-rules { font-size: 0.78rem; color: #cbd5e1; line-height: 1.5; }
+  .insp-rules li { margin-left: 15px; margin-bottom: 4px; }
+  .insp-rules strong { color: var(--text); }
+  .insp-rules li.dim { opacity: 0.45; }
+
+  /* Legend Card (Right Bottom) */
+  .legend-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 8px;
+    font-size: 0.74rem;
+    color: #cbd5e1;
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .leg-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+  /* Modals */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.76);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid #475569;
+    border-radius: 12px;
+    padding: 20px;
+    max-width: 430px;
+    width: 100%;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+  }
+  .modal.rules-modal { max-width: 600px; max-height: 86vh; overflow-y: auto; }
+  .modal h3 { font-size: 1.05rem; margin-bottom: 10px; color: var(--text); }
+  .modal p { font-size: 0.85rem; color: var(--muted); line-height: 1.55; margin-bottom: 14px; }
+  .modal-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+
+  .rules-section {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 11px 13px;
+    margin-bottom: 10px;
+  }
+  .rules-section h4 { font-size: 0.84rem; color: var(--accent); margin-bottom: 6px; }
+  .rules-section ul { padding-left: 16px; font-size: 0.8rem; color: #cbd5e1; line-height: 1.55; }
+  .rules-section li { margin-bottom: 4px; }
+  .rules-section strong { color: #ffffff; }
+
+  .promo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
+  .promo-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 12px 6px; background: #0f172a; border: 1px solid #475569;
+    border-radius: 8px; color: var(--text); cursor: pointer; font-size: 0.82rem; font-weight: 600;
+  }
+  .promo-btn:hover { border-color: var(--accent); background: #1e293b; }
+  .promo-btn span.icon { font-size: 1.8rem; }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0f172a;
+    color: var(--text);
+    border: 1px solid var(--accent);
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- ================= LEFT SIDEBAR ================= -->
+  <div class="col-left">
+    <div class="card">
+      <div class="card-title">
+        <span id="lblControlsTitle">컨트롤 & 규칙</span>
+        <div class="lang-toggle">
+          <button id="langKoBtn" class="lang-btn active">KO</button>
+          <button id="langEnBtn" class="lang-btn">EN</button>
+        </div>
+      </div>
+      <div class="controls-grid">
+        <button id="btnRules" class="btn rules-btn full-span">? 현재 모드 규칙 보기</button>
+        <button id="btnUndo" class="btn" disabled>무르기</button>
+        <button id="btnFlip" class="btn">보드 반전</button>
+        <button id="btnSound" class="btn">소리 ON</button>
+        <button id="btnReset" class="btn danger">새 게임</button>
+      </div>
+    </div>
+
+    <!-- Variant Mode Only: Stocks + Caps -->
+    <div id="variantResourceWrap" style="display:flex; flex-direction:column; gap:11px;">
+      <div class="card">
+        <div class="card-title" id="lblStocksTitle">플레이어 스톡 (최대 3)</div>
+        <div class="stock-grid">
+          <div id="stockBoxW" class="stock-box active-turn">
+            <div class="stock-label" id="lblStockW">백 (White)</div>
+            <div id="stockDotsW" class="stock-dots">●●●</div>
+            <div id="stockNumW" class="stock-num">3 / 3</div>
+          </div>
+          <div id="stockBoxB" class="stock-box">
+            <div class="stock-label" id="lblStockB">흑 (Black)</div>
+            <div id="stockDotsB" class="stock-dots">●●●</div>
+            <div id="stockNumB" class="stock-num">3 / 3</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span id="lblCapsTitle">기물 상한 (합산)</span>
+          <span id="lblCapsSub" style="font-size:0.66rem; font-weight:500;">초과 시 포획승급 불가</span>
+        </div>
+        <div id="capGrid" class="cap-grid"></div>
+      </div>
+    </div>
+
+    <!-- RP Mode Only: Faction Status -->
+    <div id="rpFactionWrap" class="card" style="display:none;">
+      <div class="card-title" id="lblFactionTitle">귀족 파벌 생존 현황</div>
+      <div id="factionStatGrid" class="faction-stat-grid"></div>
+    </div>
+
+    <!-- Move Log -->
+    <div class="card">
+      <div class="card-title">
+        <span id="lblLogTitle">이동 기록</span>
+        <span id="moveCountText" style="font-size:0.72rem;">0수</span>
+      </div>
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+
+  <!-- ================= CENTER MAIN ================= -->
+  <div class="col-center">
+    <div id="hudBar" class="hud-bar">
+      <div id="clockChipW" class="clock-chip">
+        <div class="clock-chip-left">
+          <span class="turn-dot w"></span>
+          <span id="lblClockW">백</span>
+          <span id="roleTagW" class="role-tag" style="display:none;"></span>
+        </div>
+        <span id="clockTimeW" class="clock-time">∞</span>
+      </div>
+
+      <div class="hud-center">
+        <div id="turnText" class="hud-turn-text">백(White) 턴</div>
+        <div id="statusPill" class="status-pill">진행 중</div>
+      </div>
+
+      <div id="clockChipB" class="clock-chip">
+        <div class="clock-chip-left">
+          <span class="turn-dot b"></span>
+          <span id="lblClockB">흑</span>
+          <span id="roleTagB" class="role-tag" style="display:none;"></span>
+        </div>
+        <span id="clockTimeB" class="clock-time">∞</span>
+      </div>
+    </div>
+
+    <!-- Rook Transport Bar -->
+    <div id="transportBar" class="transport-bar">
+      <strong id="lblTransportPrefix">룩 수송 모드:</strong>
+      <div id="transportButtons" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+    </div>
+
+    <!-- Board Wrapper + Online Lobby Ready Overlay -->
+    <div id="boardWrapper" class="board-wrapper">
+      <div id="boardGrid" class="board-grid"></div>
+
+      <div id="lobbyOverlay" class="lobby-overlay">
+        <div class="lobby-title" id="lblLobbyTitle">대국 대기실 (준비 확인)</div>
+        <div id="lobbySummary" class="lobby-summary"></div>
+        <div class="lobby-players">
+          <div id="slotW" class="lobby-slot">
+            <div class="lobby-slot-name" id="slotNameW">백 (White)</div>
+            <div class="lobby-slot-state" id="slotStateW">대기 중</div>
+          </div>
+          <div id="slotB" class="lobby-slot">
+            <div class="lobby-slot-name" id="slotNameB">흑 (Black)</div>
+            <div class="lobby-slot-state" id="slotStateB">대기 중</div>
+          </div>
+        </div>
+        <div class="lobby-actions">
+          <button id="btnReadyToggle" class="btn success">준비 완료</button>
+          <button id="btnSwapSides" class="btn" style="display:none;">백/흑 진영 교대</button>
+          <button id="btnLobbyRules" class="btn rules-btn">? 규칙 확인</button>
+        </div>
+        <div id="lblLobbyHint" style="font-size:0.74rem; color:var(--muted);">
+          아래 [방 옵션]에서 모드와 규칙을 확인한 뒤 양측 모두 준비를 누르면 시작됩니다.
+        </div>
+      </div>
+    </div>
+
+    <!-- Room Options & Custom Rules Card -->
+    <div class="options-card">
+      <div class="opt-header">
+        <div class="mode-seg">
+          <button id="modeBtnClassic" class="mode-pill">일반 체스</button>
+          <button id="modeBtnVariant" class="mode-pill active">변칙 모드</button>
+          <button id="modeBtnRp" class="mode-pill">파벌 RP</button>
+        </div>
+        <span id="optLockNote" class="opt-lock-note">옵션 변경 시 새 판으로 적용</span>
+      </div>
+
+      <!-- Classic Sub-options -->
+      <div id="subOptsClassic" class="sub-opts" style="display:none;">
+        <div class="opt-row" id="lblClassicDesc" style="color:var(--muted);">
+          8x8 표준 보드 · FIDE 정석 룰 (캐슬링 · 앙파상 · 끝줄 승급)로 진행합니다.
+        </div>
+      </div>
+
+      <!-- Variant Sub-options -->
+      <div id="subOptsVariant" class="sub-opts">
+        <div class="opt-row">
+          <span class="opt-row-label" id="lblBoardSize">보드 크기</span>
+          <button class="size-btn active" data-size="10x10">10x10</button>
+          <button class="size-btn" data-size="9x8_left">9x8 (좌)</button>
+          <button class="size-btn" data-size="9x8_right">9x8 (우)</button>
+          <button class="size-btn" data-size="8x8">8x8</button>
+        </div>
+        <div class="opt-row">
+          <span class="opt-row-label" id="lblSubRules">세부 규칙</span>
+          <label class="chk-label"><input type="checkbox" id="optStocksCaps" checked> <span id="lblOptStocks">스톡·상한</span></label>
+          <label class="chk-label"><input type="checkbox" id="optQueenLimit" checked> <span id="lblOptQueen">퀸 제한</span></label>
+          <label class="chk-label"><input type="checkbox" id="optRookTransport" checked> <span id="lblOptRook">룩 수송</span></label>
+          <label class="chk-label"><input type="checkbox" id="optKnightBoost" checked> <span id="lblOptKnight">나이트 3+1</span></label>
+          <label class="chk-label"><input type="checkbox" id="optBishopStep" checked> <span id="lblOptBishop">비숍 +1</span></label>
+        </div>
+      </div>
+
+      <!-- RP Sub-options -->
+      <div id="subOptsRp" class="sub-opts" style="display:none;">
+        <div class="opt-row">
+          <span class="opt-row-label" id="lblRpPieces">파벌 기물</span>
+          <label class="chk-label"><input type="checkbox" id="optRpKnight" checked> <span id="lblOptRpN">나이트</span></label>
+          <label class="chk-label"><input type="checkbox" id="optRpRook" checked> <span id="lblOptRpR">룩</span></label>
+          <label class="chk-label"><input type="checkbox" id="optRpBishop" checked> <span id="lblOptRpB">비숍</span></label>
+          <span id="lblRpNote" style="color:var(--muted); font-size:0.72rem;">(킹·퀸·폰 무소속 · 8x8 캐슬링 허용)</span>
+        </div>
+        <div class="opt-row">
+          <span class="opt-row-label" id="lblRpExtra">보조 옵션</span>
+          <label class="chk-label"><input type="checkbox" id="optRpFirstExempt" checked> <span id="lblOptRpExempt">초기 배치 첫 수 면제</span></label>
+          <label class="chk-label"><input type="checkbox" id="optRpEnemyRoyal"> <span id="lblOptRpEnemy">적군 킹·퀸 인접 판정</span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= RIGHT SIDEBAR ================= -->
+  <div class="col-right">
+    <!-- Multiplayer & Time Card -->
+    <div class="card">
+      <div class="card-title">
+        <span id="lblNetTitle">접속 & 멀티플레이</span>
+        <span id="connStatus" class="conn-status"><span class="conn-dot"></span>로컬</span>
+      </div>
+
+      <div class="mode-tabs">
+        <button id="tabLocal" class="tab-btn active">로컬 2인</button>
+        <button id="tabHost" class="tab-btn">방 만들기</button>
+        <button id="tabJoin" class="tab-btn">코드 입장</button>
+      </div>
+
+      <div id="panelLocal">
+        <div class="net-row">
+          <select id="localTimeSelect" class="select"></select>
+          <button id="btnApplyLocalTime" class="btn primary sm">적용</button>
+        </div>
+      </div>
+
+      <div id="panelHost" style="display:none;">
+        <div id="hostSetup">
+          <div class="net-row">
+            <select id="hostTimeSelect" class="select"></select>
+          </div>
+          <div class="net-row">
+            <button id="btnCreateRoom" class="btn primary" style="width:100%;">방 코드 생성하기</button>
+          </div>
+        </div>
+        <div id="hostActive" style="display:none;">
+          <div class="room-code-box">
+            <span id="lblRoomCode" style="font-size:0.72rem; color:var(--muted);">방 코드</span>
+            <span id="hostRoomCode" class="room-code-val">------</span>
+            <div style="display:flex; gap:4px;">
+              <button id="btnCopyCode" class="btn sm">코드 복사</button>
+              <button id="btnCopyInvite" class="btn sm primary">초대 링크</button>
+            </div>
+          </div>
+          <div class="net-row">
+            <select id="hostLiveTimeSelect" class="select"></select>
+            <button id="btnCloseRoom" class="btn sm danger">방 닫기</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="panelJoin" style="display:none;">
+        <div class="net-row">
+          <input id="joinCodeInput" class="input" type="text" placeholder="방 코드 6자리" maxlength="8" style="text-transform:uppercase;">
+          <button id="btnJoinRoom" class="btn primary sm">입장</button>
+        </div>
+        <div id="joinActive" style="display:none; margin-top:6px;">
+          <div class="net-row" style="justify-content:space-between; font-size:0.75rem; color:var(--muted);">
+            <span id="joinedRoomLabel">연결됨</span>
+            <button id="btnLeaveRoom" class="btn sm danger">나가기</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Collapsible Piece Info Panel -->
+    <div class="card">
+      <div class="card-title" style="margin-bottom:8px;">
+        <span id="lblInspectorTitle">기물 추가 규칙 정보</span>
+        <button id="btnToggleInspector" class="collapse-btn">접기 ▲</button>
+      </div>
+      <div id="inspectorBody" class="inspector-body"></div>
+    </div>
+
+    <!-- Legend Card -->
+    <div class="card">
+      <div class="card-title" id="lblLegendTitle">이동·상태 색상 구분</div>
+      <div id="legendGrid" class="legend-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Action Modal (Promotion / Redeploy) -->
+<div id="modalBackdrop" class="modal-backdrop">
+  <div class="modal">
+    <h3 id="modalTitle">알림</h3>
+    <p id="modalDesc"></p>
+    <div id="modalActions" class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- Dynamic Mode Rules Popup Modal -->
+<div id="rulesBackdrop" class="modal-backdrop">
+  <div class="modal rules-modal">
+    <h3 id="rulesModalTitle">게임 규칙</h3>
+    <div id="rulesModalBody"></div>
+    <div class="modal-actions" style="justify-content: space-between; margin-top: 12px;">
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--muted); cursor:pointer;">
+        <input type="checkbox" id="chkHideRules"> <span id="lblHideRules">이 모드 규칙 자동으로 열지 않기</span>
+      </label>
+      <button id="btnCloseRules" class="btn primary">확인</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  /* =========================================================
+     1. I18N DICTIONARY (KO / EN)
+     ========================================================= */
+  let lang = (() => {
+    try {
+      const saved = localStorage.getItem('vchess6_lang');
+      if (saved === 'ko' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
+  })();
+
+  const I18N = {
+    ko: {
+      docTitleBase: '변종 체스 통합 에디션',
+      controlsTitle: '컨트롤 & 규칙',
+      btnRules: '? 현재 모드 규칙 보기',
+      btnUndo: '무르기',
+      btnFlip: '보드 반전',
+      btnSoundOn: '소리 ON',
+      btnSoundOff: '소리 OFF',
+      btnNewGame: '새 게임',
+      btnToLobby: '대기실로',
+      btnResetLobby: '초기화',
+      btnResign: '기권',
+      stocksTitle: '플레이어 스톡 (최대 3)',
+      whiteFull: '백 (White)',
+      blackFull: '흑 (Black)',
+      whiteShort: '백',
+      blackShort: '흑',
+      capsTitle: '기물 상한 (합산)',
+      capsSub: '초과 시 포획승급 불가',
+      factionTitle: '귀족 파벌 생존 현황',
+      kingFaction: '국왕파 (e-h열)',
+      queenFaction: '여왕파 (a-d열)',
+      unaligned: '무소속',
+      logTitle: '이동 기록',
+      moveUnit: '수',
+      meTag: '나',
+      oppTag: '상대',
+      transportPrefix: '룩 수송 모드:',
+      soloMove: '단독 이동',
+      escortSuffix: '동반 수송',
+      lobbyTitle: '대국 대기실 (준비 확인)',
+      lobbyHint: '아래 [방 옵션]에서 모드와 규칙을 확인한 뒤 양측 모두 준비를 누르면 시작됩니다.',
+      btnReady: '준비 완료',
+      btnUnready: '준비 취소',
+      btnSwapSides: '백/흑 진영 교대',
+      btnLobbyRules: '? 규칙 확인',
+      slotHost: '방장',
+      slotGuest: '참가자',
+      slotWaitingJoin: '입장 대기 중...',
+      slotReady: '✔ 준비 완료',
+      slotNotReady: '준비 대기',
+      modeClassic: '일반 체스',
+      modeVariant: '변칙 모드',
+      modeRp: '파벌 RP',
+      classicDesc: '8x8 표준 보드 · FIDE 정석 룰 (캐슬링 · 앙파상 · 끝줄 승급)로 진행합니다.',
+      lblBoardSize: '보드 크기',
+      size10: '10x10 (사방 회랑)',
+      size9L: '9x8 (좌 회랑)',
+      size9R: '9x8 (우 회랑)',
+      size8: '8x8 (기본)',
+      lblSubRules: '세부 규칙',
+      optStocks: '스톡·상한',
+      optQueen: '퀸 제한',
+      optRook: '룩 수송',
+      optKnight: '나이트 3+1',
+      optBishop: '비숍 +1',
+      lblRpPieces: '파벌 기물',
+      lblRpExtra: '보조 옵션',
+      rpNote: '(킹·퀸·폰 무소속 · 8x8 캐슬링 허용)',
+      optRpExempt: '초기 배치 첫 수 면제',
+      optRpEnemy: '적군 킹·퀸 인접 판정',
+      lockLocal: '변경 시 즉시 새 판 적용',
+      lockHostLobby: '방장 옵션 변경 시 상대 준비 해제',
+      lockGuestLobby: '방장이 설정한 방 옵션 (읽기 전용)',
+      lockPlaying: '대국 진행 중 (옵션 잠금)',
+      netTitle: '접속 & 멀티플레이',
+      tabLocal: '로컬 2인',
+      tabHost: '방 만들기',
+      tabJoin: '코드 입장',
+      btnApply: '적용',
+      btnCreateRoom: '방 코드 생성하기',
+      lblRoomCode: '방 코드',
+      btnCopy: '코드 복사',
+      btnInvite: '초대 링크',
+      btnCloseRoom: '방 닫기',
+      joinPlaceholder: '방 코드 6자리',
+      btnJoin: '입장',
+      btnLeave: '나가기',
+      inspectorTitle: '기물 추가 규칙 정보',
+      collapse: '접기 ▲',
+      expand: '펼치기 ▼',
+      inspEmpty: '보드 위의 기물(아군·상대 모두 가능)을 클릭하면<br>추가 규칙과 실시간 발동 상태가 표시됩니다.',
+      legendTitle: '이동·상태 색상 구분',
+      hideRulesLabel: '이 모드 규칙 자동으로 열지 않기',
+      btnConfirm: '확인',
+      timeUnlimited: '시간: 무제한 (친선)',
+      time15: '시간: 15분 + 10초 (권장)',
+      time10: '시간: 10분 + 10초',
+      time5: '시간: 5분 + 5초',
+      timeUnlimitedShort: '무제한',
+      pieceNames: { K: '킹', Q: '퀸', R: '룩', B: '비숍', N: '나이트', P: '폰' },
+      badgeKing: '왕',
+      badgeQueen: '여',
+      tag1Step: '1칸',
+      tagTransport: '수송',
+      tagKingPrio: '왕우선',
+      tagQueenPrio: '여우선',
+      tagKingOrder: '엄명',
+      tagQueenWatch: '눈치',
+      connLocal: '로컬',
+      connPreHost: '방 생성 전',
+      connPreJoin: '코드 입력 대기',
+      connCreating: '방 생성 중...',
+      connWaitingGuest: '상대 입장 대기',
+      connConnected: '상대 연결됨',
+      connJoining: '방 연결 중...',
+      connVerifying: '방 입장 확인 중...',
+      connJoined: '방 연결됨',
+      connFull: '만석 (입장 불가)',
+      connClosed: '방 닫힘',
+      connLeft: '나감',
+      connReconnecting: '재접속 대기...',
+      connDisconnected: '연결 끊김',
+      connError: '연결 오류',
+      connJoinFailed: '입장 실패',
+      hudGameOver: '대국 종료',
+      hudLobby: '대기실',
+      hudLobbyReady: '준비 확인 중',
+      hudLobbyWait: '상대 대기 중',
+      hudMyTurn: '내 차례',
+      hudOppTurn: '상대 차례',
+      hudThinking: '생각 중...',
+      hudCheck: '체크 (CHECK!)',
+      hudRedepChoice: '재배치 선택 중',
+      hudRedepClick: '초기 구역 빈칸 클릭!',
+      hudOppRedep: '상대 결정 대기',
+      hudOppRedepSub: '상대 폰 재배치 중...',
+      winCheckmate: '체크메이트!',
+      drawStalemate: '스테일메이트 (무승부)',
+      winTimeout: '시간 초과!',
+      winResign: '기권',
+      redepTitle: '폰 재배치 여부 선택',
+      redepDesc: (cap, rem) => `<strong>${cap}</strong> 기물이 격파당했습니다.<br>스톡 1개를 소모해(잔여 ${rem}개) 아군 초기 배치 구역에 <strong>폰</strong>을 즉시 재배치하시겠습니까?`,
+      redepPass: '패스 (안 함)',
+      redepDo: '스톡 1 소모하여 배치',
+      promoTitle: '폰 승급 선택',
+      promoDescCaps: (sq) => `폰이 상대 진영 끝줄(${sq})에 도달했습니다.<br>스톡 및 상한과 무관하게 승급할 기물을 선택하세요.`,
+      promoDescRp: (sq) => `평민 폰이 끝줄(${sq})에 도달했습니다!<br>승급한 기물은 <strong>무소속(파벌 제약 없음)</strong>으로 활약합니다.`,
+      promoDescStd: (sq) => `폰이 끝줄(${sq})에 도달했습니다. 승급할 기물을 선택하세요.`,
+      capPromoTitle: (name) => `포획 승급 가능 (${name})`,
+      capPromoDesc: (name, cur, max, rem) => `폰으로 상대 <strong>${name}</strong>을(를) 격파했습니다!<br>현재 보드 위 ${name}: <strong>${cur}/${max}</strong><br>스톡 1개를 소모해(잔여 ${rem}개) <strong>${name}</strong>(으)로 승급하시겠습니까?`,
+      capPromoSkip: '승급 안 함',
+      capPromoDo: (name) => `스톡 1 소모하여 ${name} 승급`
+    },
+    en: {
+      docTitleBase: 'Variant Chess Studio',
+      controlsTitle: 'Controls & Rules',
+      btnRules: '? View Current Mode Rules',
+      btnUndo: 'Undo',
+      btnFlip: 'Flip Board',
+      btnSoundOn: 'Sound ON',
+      btnSoundOff: 'Sound OFF',
+      btnNewGame: 'New Game',
+      btnToLobby: 'To Lobby',
+      btnResetLobby: 'Reset',
+      btnResign: 'Resign',
+      stocksTitle: 'Player Stocks (Max 3)',
+      whiteFull: 'White',
+      blackFull: 'Black',
+      whiteShort: 'White',
+      blackShort: 'Black',
+      capsTitle: 'Global Piece Caps',
+      capsSub: 'No capture promo at cap',
+      factionTitle: 'Noble Faction Survival',
+      kingFaction: "King's Faction (e-h)",
+      queenFaction: "Queen's Faction (a-d)",
+      unaligned: 'Unaligned',
+      logTitle: 'Move History',
+      moveUnit: ' moves',
+      meTag: 'YOU',
+      oppTag: 'OPP',
+      transportPrefix: 'Rook Transport:',
+      soloMove: 'Solo Move',
+      escortSuffix: 'Escort',
+      lobbyTitle: 'Match Lobby (Ready Check)',
+      lobbyHint: 'Review the mode and options below. Match starts once both players click Ready.',
+      btnReady: 'Ready',
+      btnUnready: 'Unready',
+      btnSwapSides: 'Swap White/Black',
+      btnLobbyRules: '? Rules',
+      slotHost: 'Host',
+      slotGuest: 'Guest',
+      slotWaitingJoin: 'Waiting for opponent...',
+      slotReady: '✔ Ready',
+      slotNotReady: 'Not Ready',
+      modeClassic: 'Standard',
+      modeVariant: 'Variant',
+      modeRp: 'Court RP',
+      classicDesc: 'Standard 8x8 board · Official FIDE rules (Castling, En Passant, Promotion).',
+      lblBoardSize: 'Board Size',
+      size10: '10x10 (Full Ring)',
+      size9L: '9x8 (Left Lane)',
+      size9R: '9x8 (Right Lane)',
+      size8: '8x8 (Classic)',
+      lblSubRules: 'Modifiers',
+      optStocks: 'Stocks & Caps',
+      optQueen: 'Queen Limit',
+      optRook: 'Rook Transport',
+      optKnight: 'Knight 3+1',
+      optBishop: 'Bishop +1',
+      lblRpPieces: 'Factions',
+      lblRpExtra: 'Extra Opts',
+      rpNote: '(King/Queen/Pawn unaligned · 8x8 Castling ON)',
+      optRpExempt: '1st-Move Exemption',
+      optRpEnemy: 'Enemy Royal Trigger',
+      lockLocal: 'Changes apply immediately',
+      lockHostLobby: 'Editing resets guest ready state',
+      lockGuestLobby: 'Host room settings (Read-only)',
+      lockPlaying: 'Match in progress (Locked)',
+      netTitle: 'Multiplayer (P2P)',
+      tabLocal: 'Local 2P',
+      tabHost: 'Create Room',
+      tabJoin: 'Join Code',
+      btnApply: 'Apply',
+      btnCreateRoom: 'Generate Room Code',
+      lblRoomCode: 'Room Code',
+      btnCopy: 'Code',
+      btnInvite: 'Invite Link',
+      btnCloseRoom: 'Close',
+      joinPlaceholder: '6-char Room Code',
+      btnJoin: 'Join',
+      btnLeave: 'Leave',
+      inspectorTitle: 'Piece Ability Inspector',
+      collapse: 'Hide ▲',
+      expand: 'Show ▼',
+      inspEmpty: 'Click any piece on the board (yours or opponent\'s)<br>to inspect its custom rules and live passive status.',
+      legendTitle: 'Move & Status Legend',
+      hideRulesLabel: "Don't auto-open rules for this mode",
+      btnConfirm: 'Got it',
+      timeUnlimited: 'Time: Unlimited (Casual)',
+      time15: 'Time: 15m + 10s (Rec.)',
+      time10: 'Time: 10m + 10s',
+      time5: 'Time: 5m + 5s',
+      timeUnlimitedShort: 'Unlimited',
+      pieceNames: { K: 'King', Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight', P: 'Pawn' },
+      badgeKing: 'K',
+      badgeQueen: 'Q',
+      tag1Step: '1-Sq',
+      tagTransport: 'Carry',
+      tagKingPrio: 'K-Prio',
+      tagQueenPrio: 'Q-Prio',
+      tagKingOrder: 'King',
+      tagQueenWatch: 'Queen',
+      connLocal: 'Local',
+      connPreHost: 'Not Hosted',
+      connPreJoin: 'Enter Code',
+      connCreating: 'Creating...',
+      connWaitingGuest: 'Waiting Guest',
+      connConnected: 'Connected',
+      connJoining: 'Connecting...',
+      connVerifying: 'Verifying...',
+      connJoined: 'Connected',
+      connFull: 'Room Full',
+      connClosed: 'Closed',
+      connLeft: 'Left Room',
+      connReconnecting: 'Reconnecting...',
+      connDisconnected: 'Disconnected',
+      connError: 'Conn Error',
+      connJoinFailed: 'Join Failed',
+      hudGameOver: 'Game Over',
+      hudLobby: 'Match Lobby',
+      hudLobbyReady: 'Ready Check',
+      hudLobbyWait: 'Waiting Guest',
+      hudMyTurn: 'Your Turn',
+      hudOppTurn: "Opponent's Turn",
+      hudThinking: 'Thinking...',
+      hudCheck: 'CHECK!',
+      hudRedepChoice: 'Redeploy Choice',
+      hudRedepClick: 'Click empty home square!',
+      hudOppRedep: 'Opponent Interrupt',
+      hudOppRedepSub: 'Opponent redeploying...',
+      winCheckmate: 'Checkmate!',
+      drawStalemate: 'Stalemate (Draw)',
+      winTimeout: 'Time Out!',
+      winResign: 'Resignation',
+      redepTitle: 'Pawn Redeployment Option',
+      redepDesc: (cap, rem) => `Your <strong>${cap}</strong> was captured!<br>Spend 1 Stock (${rem} left) to immediately deploy a <strong>Pawn</strong> on an empty square in your home 2 rows?`,
+      redepPass: 'Pass',
+      redepDo: 'Spend 1 Stock & Deploy',
+      promoTitle: 'Pawn Promotion',
+      promoDescCaps: (sq) => `Your Pawn reached the far rank (${sq})!<br>Promote for free regardless of Stocks or Global Caps.`,
+      promoDescRp: (sq) => `Your commoner Pawn reached the far rank (${sq})!<br>The promoted piece remains <strong>Unaligned (no faction penalties)</strong>.`,
+      promoDescStd: (sq) => `Your Pawn reached the far rank (${sq}). Choose a piece to promote to:`,
+      capPromoTitle: (name) => `Capture Promotion (${name})`,
+      capPromoDesc: (name, cur, max, rem) => `Your Pawn captured an enemy <strong>${name}</strong>!<br>Current ${name}s on board: <strong>${cur}/${max}</strong><br>Spend 1 Stock (${rem} left) to promote into a <strong>${name}</strong>?`,
+      capPromoSkip: 'Decline',
+      capPromoDo: (name) => `Spend 1 Stock → ${name}`
+    }
+  };
+
+  function t(key) { return I18N[lang][key]; }
+  function pName(type) { return I18N[lang].pieceNames[type]; }
+  function modeLabel(m) {
+    return m === 'classic' ? t('modeClassic') : m === 'variant' ? t('modeVariant') : t('modeRp');
+  }
+  function sizeLabel(sz) {
+    return sz === '10x10' ? t('size10') : sz === '9x8_left' ? t('size9L') : sz === '9x8_right' ? t('size9R') : t('size8');
+  }
+
+  /* =========================================================
+     2. SOUND ENGINE (Web Audio API)
+     ========================================================= */
+  const SFX = (() => {
+    let ctx = null;
+    let enabled = true;
+    function ensureCtx() {
+      if (!enabled) return null;
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    }
+    function playTone(freq, dur, type = 'sine', gainVal = 0.14, delay = 0) {
+      const c = ensureCtx();
+      if (!c) return;
+      const now = c.currentTime + delay;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(c.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    }
+    return {
+      isEnabled: () => enabled,
+      toggle: () => { enabled = !enabled; return enabled; },
+      move: () => playTone(260, 0.07, 'triangle', 0.16),
+      capture: () => { playTone(160, 0.11, 'sawtooth', 0.14); playTone(110, 0.12, 'triangle', 0.16, 0.03); },
+      check: () => { playTone(520, 0.12, 'square', 0.1); playTone(660, 0.18, 'square', 0.1, 0.1); },
+      interrupt: () => { playTone(587, 0.14, 'sine', 0.16); playTone(880, 0.22, 'sine', 0.16, 0.12); },
+      start: () => { playTone(440, 0.1, 'sine', 0.14); playTone(659, 0.18, 'sine', 0.16, 0.09); },
+      gameover: () => { playTone(440, 0.14, 'triangle', 0.15); playTone(554, 0.14, 'triangle', 0.15, 0.13); playTone(659, 0.28, 'triangle', 0.18, 0.26); }
+    };
+  })();
+
+  /* =========================================================
+     3. CONSTANTS, CONFIGS & BILINGUAL RP QUOTES
+     ========================================================= */
+  const COLS = ['a','b','c','d','e','f','g','h','i','j'];
+  const CAPS = { Q: 2, R: 4, B: 4, N: 4 };
+  const MAJOR_TYPES = ['Q', 'R', 'B', 'N'];
+  const ICONS = {
+    w: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' },
+    b: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
+  };
+  const PEER_PREFIX = 'vchess6-';
+
+  const TIME_PRESETS = {
+    'none':  { baseMs: 0, incMs: 0, label: '∞' },
+    '15+10': { baseMs: 15 * 60 * 1000, incMs: 10 * 1000, label: '15+10' },
+    '10+10': { baseMs: 10 * 60 * 1000, incMs: 10 * 1000, label: '10+10' },
+    '5+5':   { baseMs: 5 * 60 * 1000,  incMs: 5 * 1000,  label: '5+5' }
+  };
+
+  const RP_QUOTES = {
+    ko: {
+      N: {
+        king: {
+          king:  '"폐하 앞에서 잔기교는 불경하다. 직선 정면 돌격!"',
+          queen: '"여왕파 눈 밖에 나지 않게 숨죽이고 1칸만 이동한다."',
+          both:  '"여왕의 부름보다 폐하의 어전이 우선이다!"',
+          none:  '"국왕파 근위기사, 자유롭게 전장을 누빈다."'
+        },
+        queen: {
+          king:  '"국왕 눈치 보이니 일단 각 잡고 일자로만 걷는 중..."',
+          queen: '"여왕 폐하의 우아한 보폭에 맞춰 정중히 에스코트합니다."',
+          both:  '"국왕껜 죄송하지만 여왕님 시중이 먼저입니다."',
+          none:  '"여왕파 친위기사, 우아하게 출격합니다."'
+        }
+      },
+      R: {
+        king: {
+          king:  '"폐하의 방패는 오직 정면(세로)으로만 진격한다!"',
+          queen: '"여왕의 시선 아래선 옆걸음(가로)으로 조용히 비켜선다."',
+          both:  '"폐하의 어명을 받들어 세로 돌격을 우선한다!"',
+          none:  '"국왕파 성채 수비대, 대기 완료."'
+        },
+        queen: {
+          king:  '"국왕 앞에서 옆으로 빠지면 눈치 보이니 앞뒤로만 움직이자."',
+          queen: '"여왕 폐하의 좌우를 철통 호위하겠습니다."',
+          both:  '"여왕 폐하의 호위(가로)가 국왕의 명보다 우선입니다."',
+          none:  '"여왕파 근위탑, 전방위 감시 중."'
+        }
+      },
+      B: {
+        king: {
+          king:  '"폐하 앞에서 후퇴란 없다! 오직 전진뿐!"',
+          queen: '"사교계 눈치를 보느라 보폭이 2칸으로 좁아졌다."',
+          both:  '"폐하께 맹세한 충성, 결코 물러서지 않겠다!"',
+          none:  '"국왕파 궁정 사제, 신념대로 행보한다."'
+        },
+        queen: {
+          king:  '"국왕께서 지켜보시니 뒤로 물러설 수가 없군..."',
+          queen: '"여왕 폐하 곁에서 2칸 이상 멀어지지 않겠습니다."',
+          both:  '"전진보다 여왕 폐하 곁을 지키는 것이 우선입니다."',
+          none:  '"여왕파 궁정 사교가, 대각선을 훑는다."'
+        }
+      }
+    },
+    en: {
+      N: {
+        king: {
+          king:  '"Fancy L-jumps are treason before His Majesty. Charge straight ahead!"',
+          queen: '"Keeping my head down near the Queen—just one cautious step."',
+          both:  '"The King\'s presence overrides the Queen\'s court!"',
+          none:  '"Royal Guard Knight, roaming the battlefield freely."'
+        },
+        queen: {
+          king:  '"His Majesty is watching... marching strictly in straight lines."',
+          queen: '"Escorting Her Majesty with a refined, single-step pace."',
+          both:  '"Apologies to the King, but Her Majesty takes precedence."',
+          none:  '"Queen\'s Retainer Knight, riding out in style."'
+        }
+      },
+      R: {
+        king: {
+          king:  '"His Majesty\'s bulwark advances only vertically!"',
+          queen: '"Sidestepping quietly along the ranks under the Queen\'s gaze."',
+          both:  '"By royal decree, vertical vanguard charge comes first!"',
+          none:  '"King\'s Bastion Rook, standing ready."'
+        },
+        queen: {
+          king:  '"Better stick to vertical files while the King is looking..."',
+          queen: '"Guarding Her Majesty\'s flanks horizontally!"',
+          both:  '"Escorting the Queen horizontally outweighs the King\'s order."',
+          none:  '"Queen\'s Watchtower Rook, surveying the board."'
+        }
+      },
+      B: {
+        king: {
+          king:  '"No retreat before the King! Forward diagonals only!"',
+          queen: '"Court etiquette restricts my stride to two squares."',
+          both:  '"Sworn to His Majesty—I shall never step backward!"',
+          none:  '"King\'s High Cleric, marching by conviction."'
+        },
+        queen: {
+          king:  '"Can\'t dare step backward while the King watches..."',
+          queen: '"I will not stray more than two squares from Her Majesty."',
+          both:  '"Remaining by the Queen\'s side comes before advancing."',
+          none:  '"Queen\'s Court Envoy, sweeping the diagonals."'
+        }
+      }
+    }
+  };
+
+  function defaultConfig() {
+    return {
+      mode: 'variant',
+      boardSize: '10x10',
+      timeKey: 'none',
+      variantOpts: {
+        stocksAndCaps: true,
+        queenLimit: true,
+        rookTransport: true,
+        knightBoost: true,
+        bishopStep: true
+      },
+      rpOpts: {
+        rpKnight: true,
+        rpRook: true,
+        rpBishop: true,
+        firstMoveExempt: true,
+        enemyRoyal: false
+      }
+    };
+  }
+
+  function getBoardDims(cfg) {
+    if (cfg.mode !== 'variant') return { rows: 8, cols: 8, offR: 0, offC: 0 };
+    if (cfg.boardSize === '10x10') return { rows: 10, cols: 10, offR: 1, offC: 1 };
+    if (cfg.boardSize === '9x8_left') return { rows: 8, cols: 9, offR: 0, offC: 1 };
+    if (cfg.boardSize === '9x8_right') return { rows: 8, cols: 9, offR: 0, offC: 0 };
+    return { rows: 8, cols: 8, offR: 0, offC: 0 };
+  }
+
+  function isCastlingEnabled(cfg) {
+    if (cfg.mode === 'classic' || cfg.mode === 'rp') return true;
+    return !cfg.variantOpts.rookTransport && cfg.boardSize !== '10x10';
+  }
+
+  /* =========================================================
+     4. GAME STATE & NETWORK STATE
+     ========================================================= */
+  let state = null;
+  let history = [];
+  let flipped = false;
+
+  let selectedSq = null;
+  let inspectedSq = null;
+  let selectedTransport = null;
+  let currentLegalMoves = [];
+  let choosingRedeploySquare = false;
+  let redeployModalShownId = null;
+  let inspectorCollapsed = false;
+
+  let netMode = 'local';
+  let peer = null;
+  let conn = null;
+  let currentRoomCode = null;
+  let isConnected = false;
+  let rejectedByFull = false;
+  let connBadgeKey = 'connLocal';
+
+  let lastTickTs = Date.now();
+  let clockInterval = null;
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function createPiece(color, type, opts = {}) {
+    return {
+      color,
+      type,
+      hasMoved: false,
+      isInitialQueen: !!opts.isInitialQueen,
+      faction: opts.faction || null
+    };
+  }
+
+  function createInitialState(cfg, phase = 'playing', hostColor = 'w') {
+    const c = JSON.parse(JSON.stringify(cfg));
+    const dims = getBoardDims(c);
+    const preset = TIME_PRESETS[c.timeKey] || TIME_PRESETS['none'];
+    const board = Array.from({ length: dims.rows }, () => Array(dims.cols).fill(null));
+    const backRank = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+
+    const bBackR = dims.offR;
+    const bPawnR = dims.offR + 1;
+    const wPawnR = dims.offR + 6;
+    const wBackR = dims.offR + 7;
+
+    for (let i = 0; i < 8; i++) {
+      const col = dims.offC + i;
+      const type = backRank[i];
+      let faction = null;
+      if (c.mode === 'rp' && (type === 'R' || type === 'N' || type === 'B')) {
+        faction = i < 4 ? 'queen' : 'king';
+      }
+      board[bBackR][col] = createPiece('b', type, { isInitialQueen: type === 'Q', faction });
+      board[bPawnR][col] = createPiece('b', 'P');
+      board[wPawnR][col] = createPiece('w', 'P');
+      board[wBackR][col] = createPiece('w', type, { isInitialQueen: type === 'Q', faction });
+    }
+
+    const st = {
+      config: c,
+      dims,
+      phase,
+      hostColor,
+      ready: { w: false, b: false },
+      board,
+      turn: 'w',
+      stocks: { w: 3, b: 3 },
+      enPassant: null,
+      lastMove: null,
+      turnPassives: {},
+      logs: [], // structured log objects for live KO/EN switching
+      moveCount: 0,
+      gameOver: null, // { winnerColor: 'w'|'b'|null, reasonKey: string }
+      pendingRedeploy: null,
+      timeControl: { key: c.timeKey, baseMs: preset.baseMs, incMs: preset.incMs },
+      clocks: { w: preset.baseMs, b: preset.baseMs },
+      clockStarted: false
+    };
+    st.turnPassives = computeTurnPassives(st.board, st.turn, st.config, st.dims);
+    return st;
+  }
+
+  function cloneState(st) { return JSON.parse(JSON.stringify(st)); }
+
+  function getMyColor() {
+    if (netMode === 'local') return null;
+    if (!state) return netMode === 'host' ? 'w' : 'b';
+    return netMode === 'host' ? state.hostColor : (state.hostColor === 'w' ? 'b' : 'w');
+  }
+
+  /* =========================================================
+     5. UNIFIED RULES ENGINE
+     ========================================================= */
+  function inBounds(r, c, dims) { return r >= 0 && r < dims.rows && c >= 0 && c < dims.cols; }
+  function sqName(r, c, dims = state.dims) { return COLS[c] + (dims.rows - r); }
+
+  function findKing(board, color, dims) {
+    for (let r = 0; r < dims.rows; r++) {
+      for (let c = 0; c < dims.cols; c++) {
+        const p = board[r][c];
+        if (p && p.color === color && p.type === 'K') return { r, c };
+      }
+    }
+    return null;
+  }
+
+  function findPieces(board, color, type, dims) {
+    const out = [];
+    for (let r = 0; r < dims.rows; r++) {
+      for (let c = 0; c < dims.cols; c++) {
+        const p = board[r][c];
+        if (p && p.color === color && p.type === type) out.push({ r, c });
+      }
+    }
+    return out;
+  }
+
+  function countPieces(board, dims) {
+    const counts = { Q: 0, R: 0, B: 0, N: 0 };
+    for (let r = 0; r < dims.rows; r++) {
+      for (let c = 0; c < dims.cols; c++) {
+        const p = board[r][c];
+        if (p && counts[p.type] !== undefined) counts[p.type]++;
+      }
+    }
+    return counts;
+  }
+
+  function computeTurnPassives(board, color, cfg, dims) {
+    const passives = {};
+    if (cfg.mode === 'classic') return passives;
+
+    if (cfg.mode === 'variant') {
+      const vo = cfg.variantOpts;
+      const kingPos = findKing(board, color, dims);
+      for (let r = 0; r < dims.rows; r++) {
+        for (let c = 0; c < dims.cols; c++) {
+          const p = board[r][c];
+          if (!p || p.color !== color) continue;
+          const key = `${r},${c}`;
+          if (p.type === 'Q' && vo.queenLimit) {
+            const adjKing = kingPos && Math.max(Math.abs(r - kingPos.r), Math.abs(c - kingPos.c)) === 1;
+            const exempt = p.isInitialQueen && !p.hasMoved;
+            passives[key] = { qRestricted: adjKing && !exempt, qExempt: adjKing && exempt };
+          } else if (p.type === 'N' && vo.knightBoost) {
+            const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+            let adjN = false;
+            for (const [dr, dc] of dirs) {
+              const nr = r + dr, nc = c + dc;
+              if (inBounds(nr, nc, dims)) {
+                const np = board[nr][nc];
+                if (np && np.color === color && np.type === 'N') adjN = true;
+              }
+            }
+            passives[key] = { nBoost: adjN };
+          } else if (p.type === 'B' && vo.bishopStep) {
+            const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+            let orthoClear = true;
+            for (const [dr, dc] of dirs) {
+              const nr = r + dr, nc = c + dc;
+              if (inBounds(nr, nc, dims) && board[nr][nc] !== null) { orthoClear = false; break; }
+            }
+            passives[key] = { bStep: orthoClear };
+          } else if (p.type === 'R' && vo.rookTransport) {
+            const diags = [[-1,-1],[-1,1],[1,-1],[1,1]];
+            const passengers = [];
+            for (const [dr, dc] of diags) {
+              const nr = r + dr, nc = c + dc;
+              if (inBounds(nr, nc, dims)) {
+                const np = board[nr][nc];
+                if (np && np.color === color && (np.type === 'P' || np.type === 'K')) {
+                  passengers.push({ r: nr, c: nc, type: np.type });
+                }
+              }
+            }
+            passives[key] = { rPassengers: passengers };
+          }
+        }
+      }
+      return passives;
+    }
+
+    if (cfg.mode === 'rp') {
+      const ro = cfg.rpOpts;
+      const opp = color === 'w' ? 'b' : 'w';
+      const kings = findPieces(board, color, 'K', dims);
+      const queens = findPieces(board, color, 'Q', dims);
+      if (ro.enemyRoyal) {
+        kings.push(...findPieces(board, opp, 'K', dims));
+        queens.push(...findPieces(board, opp, 'Q', dims));
+      }
+
+      for (let r = 0; r < dims.rows; r++) {
+        for (let c = 0; c < dims.cols; c++) {
+          const p = board[r][c];
+          if (!p || p.color !== color || !p.faction) continue;
+          const enabled = (p.type === 'N' && ro.rpKnight) || (p.type === 'R' && ro.rpRook) || (p.type === 'B' && ro.rpBishop);
+          if (!enabled) continue;
+
+          const adjK = kings.some(k => Math.max(Math.abs(r - k.r), Math.abs(c - k.c)) === 1);
+          const adjQ = queens.some(q => Math.max(Math.abs(r - q.r), Math.abs(c - q.c)) === 1);
+          const exempt = ro.firstMoveExempt && !p.hasMoved;
+
+          let rpEffect = null;
+          let priority = false;
+          if (!exempt) {
+            if (adjK && adjQ) { rpEffect = p.faction; priority = true; }
+            else if (adjK) rpEffect = 'king';
+            else if (adjQ) rpEffect = 'queen';
+          }
+          passives[`${r},${c}`] = { rpEffect, rpPriority: priority, rpExempt: exempt && (adjK || adjQ), adjK, adjQ };
+        }
+      }
+    }
+    return passives;
+  }
+
+  function isSquareAttacked(board, tr, tc, attackerColor, cfg, dims) {
+    const attackerPassives = computeTurnPassives(board, attackerColor, cfg, dims);
+    for (let r = 0; r < dims.rows; r++) {
+      for (let c = 0; c < dims.cols; c++) {
+        const p = board[r][c];
+        if (!p || p.color !== attackerColor) continue;
+        const pas = attackerPassives[`${r},${c}`] || {};
+
+        if (p.type === 'P') {
+          const dir = attackerColor === 'w' ? -1 : 1;
+          if (r + dir === tr && (c - 1 === tc || c + 1 === tc)) return true;
+        } else if (p.type === 'K') {
+          if (Math.max(Math.abs(r - tr), Math.abs(c - tc)) === 1) return true;
+        } else if (p.type === 'N') {
+          if (cfg.mode === 'rp' && pas.rpEffect) {
+            const dr = tr - r, dc = tc - c;
+            if ((dr === 0 || dc === 0) && (dr !== 0 || dc !== 0)) {
+              const dist = Math.max(Math.abs(dr), Math.abs(dc));
+              const maxD = pas.rpEffect === 'king' ? 3 : 1;
+              if (dist <= maxD) {
+                const sr = Math.sign(dr), sc = Math.sign(dc);
+                let blocked = false;
+                for (let k = 1; k < dist; k++) if (board[r + sr * k][c + sc * k] !== null) { blocked = true; break; }
+                if (!blocked) return true;
+              }
+            }
+          } else {
+            const dr = Math.abs(r - tr), dc = Math.abs(c - tc);
+            if ((dr === 2 && dc === 1) || (dr === 1 && dc === 2)) return true;
+            if (pas.nBoost && ((dr === 3 && dc === 1) || (dr === 1 && dc === 3))) return true;
+          }
+        } else if (p.type === 'B' || p.type === 'R' || p.type === 'Q') {
+          const dr = tr - r, dc = tc - c;
+          const absR = Math.abs(dr), absC = Math.abs(dc);
+          let validDir = false;
+          let maxDist = Math.max(dims.rows, dims.cols);
+
+          if (p.type === 'B' && absR === absC && absR > 0) {
+            validDir = true;
+            if (cfg.mode === 'rp' && pas.rpEffect === 'king') {
+              const fwd = attackerColor === 'w' ? -1 : 1;
+              if (Math.sign(dr) !== fwd) validDir = false;
+            } else if (cfg.mode === 'rp' && pas.rpEffect === 'queen') {
+              maxDist = 2;
+            }
+          } else if (p.type === 'R' && (dr === 0 || dc === 0) && (absR + absC > 0)) {
+            validDir = true;
+            if (cfg.mode === 'rp' && pas.rpEffect === 'king' && dc !== 0) validDir = false;
+            if (cfg.mode === 'rp' && pas.rpEffect === 'queen' && dr !== 0) validDir = false;
+          } else if (p.type === 'Q' && (dr === 0 || dc === 0 || absR === absC) && (absR + absC > 0)) {
+            validDir = true;
+            if (cfg.mode === 'variant' && cfg.variantOpts.queenLimit) maxDist = pas.qRestricted ? 1 : 7;
+          }
+
+          if (validDir) {
+            const dist = Math.max(absR, absC);
+            if (dist <= maxDist) {
+              const sr = Math.sign(dr), sc = Math.sign(dc);
+              let blocked = false;
+              for (let k = 1; k < dist; k++) if (board[r + sr * k][c + sc * k] !== null) { blocked = true; break; }
+              if (!blocked) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function isKingInCheck(board, color, cfg, dims) {
+    const k = findKing(board, color, dims);
+    if (!k) return true;
+    return isSquareAttacked(board, k.r, k.c, color === 'w' ? 'b' : 'w', cfg, dims);
+  }
+
+  function generatePseudoMoves(st, r, c, passenger = null) {
+    const { board, config: cfg, dims } = st;
+    const p = board[r][c];
+    if (!p) return [];
+    const color = p.color;
+    const opp = color === 'w' ? 'b' : 'w';
+    const pas = st.turnPassives[`${r},${c}`] || {};
+    const moves = [];
+
+    if (p.type === 'P') {
+      const dir = color === 'w' ? -1 : 1;
+      const startRow = color === 'w' ? dims.offR + 6 : dims.offR + 1;
+      const nr = r + dir;
+      if (inBounds(nr, c, dims) && board[nr][c] === null) {
+        moves.push({ from: {r,c}, to: {r:nr, c}, special: null });
+        const nr2 = r + dir * 2;
+        if (r === startRow && !p.hasMoved && inBounds(nr2, c, dims) && board[nr2][c] === null) {
+          moves.push({ from: {r,c}, to: {r:nr2, c}, special: 'doublePawn' });
+        }
+      }
+      for (const dc of [-1, 1]) {
+        const nc = c + dc;
+        if (inBounds(nr, nc, dims)) {
+          const target = board[nr][nc];
+          if (target && target.color === opp) {
+            moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: null });
+          } else if (st.enPassant && st.enPassant.r === nr && st.enPassant.c === nc) {
+            moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: 'enPassant', epPawn: { r: st.enPassant.pawnR, c: st.enPassant.pawnC } });
+          }
+        }
+      }
+    } else if (p.type === 'K') {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = r + dr, nc = c + dc;
+          if (!inBounds(nr, nc, dims)) continue;
+          const target = board[nr][nc];
+          if (!target || target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: !!target, special: null });
+        }
+      }
+      const backRow = color === 'w' ? dims.offR + 7 : dims.offR;
+      const kCol = dims.offC + 4;
+      if (isCastlingEnabled(cfg) && !p.hasMoved && r === backRow && c === kCol && !isKingInCheck(board, color, cfg, dims)) {
+        const ksRook = board[backRow][dims.offC + 7];
+        if (ksRook && ksRook.color === color && ksRook.type === 'R' && !ksRook.hasMoved) {
+          if (board[backRow][kCol + 1] === null && board[backRow][kCol + 2] === null) {
+            if (!isSquareAttacked(board, backRow, kCol + 1, opp, cfg, dims) &&
+                !isSquareAttacked(board, backRow, kCol + 2, opp, cfg, dims)) {
+              moves.push({
+                from: {r,c}, to: {r: backRow, c: kCol + 2}, capture: false, special: 'castle',
+                rookFrom: {r: backRow, c: dims.offC + 7}, rookTo: {r: backRow, c: kCol + 1}
+              });
+            }
+          }
+        }
+        const qsRook = board[backRow][dims.offC];
+        if (qsRook && qsRook.color === color && qsRook.type === 'R' && !qsRook.hasMoved) {
+          if (board[backRow][kCol - 1] === null && board[backRow][kCol - 2] === null && board[backRow][kCol - 3] === null) {
+            if (!isSquareAttacked(board, backRow, kCol - 1, opp, cfg, dims) &&
+                !isSquareAttacked(board, backRow, kCol - 2, opp, cfg, dims)) {
+              moves.push({
+                from: {r,c}, to: {r: backRow, c: kCol - 2}, capture: false, special: 'castle',
+                rookFrom: {r: backRow, c: dims.offC}, rookTo: {r: backRow, c: kCol - 1}
+              });
+            }
+          }
+        }
+      }
+    } else if (p.type === 'N') {
+      if (cfg.mode === 'rp' && pas.rpEffect) {
+        const orthos = [[-1,0],[1,0],[0,-1],[0,1]];
+        const maxD = pas.rpEffect === 'king' ? 3 : 1;
+        for (const [dr, dc] of orthos) {
+          for (let k = 1; k <= maxD; k++) {
+            const nr = r + dr * k, nc = c + dc * k;
+            if (!inBounds(nr, nc, dims)) break;
+            const target = board[nr][nc];
+            if (!target) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: false, special: 'rpMod' });
+            else {
+              if (target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: 'rpMod' });
+              break;
+            }
+          }
+        }
+      } else {
+        const normalJumps = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+        for (const [dr, dc] of normalJumps) {
+          const nr = r + dr, nc = c + dc;
+          if (!inBounds(nr, nc, dims)) continue;
+          const target = board[nr][nc];
+          if (!target || target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: !!target, special: null });
+        }
+        if (pas.nBoost) {
+          const superJumps = [[-3,-1],[-3,1],[-1,-3],[-1,3],[1,-3],[1,3],[3,-1],[3,1]];
+          for (const [dr, dc] of superJumps) {
+            const nr = r + dr, nc = c + dc;
+            if (!inBounds(nr, nc, dims)) continue;
+            const target = board[nr][nc];
+            if (!target || target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: !!target, special: 'knightBoost' });
+          }
+        }
+      }
+    } else if (p.type === 'B') {
+      let diags = [[-1,-1],[-1,1],[1,-1],[1,1]];
+      let maxD = Math.max(dims.rows, dims.cols);
+      if (cfg.mode === 'rp' && pas.rpEffect === 'king') {
+        const fwd = color === 'w' ? -1 : 1;
+        diags = [[fwd, -1], [fwd, 1]];
+      } else if (cfg.mode === 'rp' && pas.rpEffect === 'queen') {
+        maxD = 2;
+      }
+      for (const [dr, dc] of diags) {
+        for (let k = 1; k <= maxD; k++) {
+          const nr = r + dr * k, nc = c + dc * k;
+          if (!inBounds(nr, nc, dims)) break;
+          const target = board[nr][nc];
+          if (!target) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: false, special: null });
+          else {
+            if (target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: null });
+            break;
+          }
+        }
+      }
+      if (pas.bStep) {
+        const orthos = [[-1,0],[1,0],[0,-1],[0,1]];
+        for (const [dr, dc] of orthos) {
+          const nr = r + dr, nc = c + dc;
+          if (!inBounds(nr, nc, dims) || board[nr][nc] !== null) continue;
+          let destOrthoClear = true;
+          for (const [ndr, ndc] of orthos) {
+            const ar = nr + ndr, ac = nc + ndc;
+            if (ar === r && ac === c) continue;
+            if (inBounds(ar, ac, dims) && board[ar][ac] !== null) { destOrthoClear = false; break; }
+          }
+          if (destOrthoClear) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: false, special: 'bishopStep' });
+        }
+      }
+    } else if (p.type === 'Q') {
+      const dirs = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+      let maxDist = Math.max(dims.rows, dims.cols);
+      if (cfg.mode === 'variant' && cfg.variantOpts.queenLimit) maxDist = pas.qRestricted ? 1 : 7;
+      for (const [dr, dc] of dirs) {
+        for (let k = 1; k <= maxDist; k++) {
+          const nr = r + dr * k, nc = c + dc * k;
+          if (!inBounds(nr, nc, dims)) break;
+          const target = board[nr][nc];
+          if (!target) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: false, special: null });
+          else {
+            if (target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: null });
+            break;
+          }
+        }
+      }
+    } else if (p.type === 'R') {
+      let orthos = [[-1,0],[1,0],[0,-1],[0,1]];
+      if (cfg.mode === 'rp' && pas.rpEffect === 'king') orthos = [[-1,0],[1,0]];
+      else if (cfg.mode === 'rp' && pas.rpEffect === 'queen') orthos = [[0,-1],[0,1]];
+
+      if (!passenger) {
+        for (const [dr, dc] of orthos) {
+          for (let k = 1; k < Math.max(dims.rows, dims.cols); k++) {
+            const nr = r + dr * k, nc = c + dc * k;
+            if (!inBounds(nr, nc, dims)) break;
+            const target = board[nr][nc];
+            if (!target) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: false, special: null });
+            else {
+              if (target.color === opp) moves.push({ from: {r,c}, to: {r:nr, c:nc}, capture: true, special: null });
+              break;
+            }
+          }
+        }
+      } else {
+        const pr = passenger.r, pc = passenger.c;
+        for (const [dr, dc] of orthos) {
+          for (let k = 1; k < Math.max(dims.rows, dims.cols); k++) {
+            const nr = r + dr * k, nc = c + dc * k;
+            const pnr = pr + dr * k, pnc = pc + dc * k;
+            if (!inBounds(nr, nc, dims) || !inBounds(pnr, pnc, dims)) break;
+            if (board[pnr][pnc] !== null) break;
+            const rookTarget = board[nr][nc];
+            if (!rookTarget) {
+              moves.push({
+                from: {r,c}, to: {r:nr, c:nc}, capture: false, special: 'rookTransport',
+                passengerFrom: {r:pr, c:pc}, passengerTo: {r:pnr, c:pnc}
+              });
+            } else {
+              if (rookTarget.color === opp) {
+                moves.push({
+                  from: {r,c}, to: {r:nr, c:nc}, capture: true, special: 'rookTransport',
+                  passengerFrom: {r:pr, c:pc}, passengerTo: {r:pnr, c:pnc}
+                });
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+    return moves;
+  }
+
+  function applyMoveToBoard(board, move) {
+    const nb = board.map(row => row.map(cell => cell ? { ...cell } : null));
+    const piece = nb[move.from.r][move.from.c];
+    nb[move.from.r][move.from.c] = null;
+    if (move.special === 'enPassant' && move.epPawn) nb[move.epPawn.r][move.epPawn.c] = null;
+    if (move.special === 'castle' && move.rookFrom) {
+      const rook = nb[move.rookFrom.r][move.rookFrom.c];
+      nb[move.rookFrom.r][move.rookFrom.c] = null;
+      rook.hasMoved = true;
+      nb[move.rookTo.r][move.rookTo.c] = rook;
+    }
+    if (move.special === 'rookTransport') {
+      const passPiece = nb[move.passengerFrom.r][move.passengerFrom.c];
+      nb[move.passengerFrom.r][move.passengerFrom.c] = null;
+      passPiece.hasMoved = true;
+      nb[move.passengerTo.r][move.passengerTo.c] = passPiece;
+    }
+    piece.hasMoved = true;
+    nb[move.to.r][move.to.c] = piece;
+    return nb;
+  }
+
+  function getLegalMovesForSquare(st, r, c, passenger = null) {
+    const p = st.board[r][c];
+    if (!p || p.color !== st.turn) return [];
+    return generatePseudoMoves(st, r, c, passenger).filter(m =>
+      !isKingInCheck(applyMoveToBoard(st.board, m), p.color, st.config, st.dims)
+    );
+  }
+
+  function hasAnyLegalMove(st, color) {
+    const tempSt = { ...st, turn: color, turnPassives: computeTurnPassives(st.board, color, st.config, st.dims) };
+    for (let r = 0; r < st.dims.rows; r++) {
+      for (let c = 0; c < st.dims.cols; c++) {
+        const p = tempSt.board[r][c];
+        if (!p || p.color !== color) continue;
+        if (getLegalMovesForSquare(tempSt, r, c, null).length > 0) return true;
+        if (p.type === 'R') {
+          const pas = tempSt.turnPassives[`${r},${c}`];
+          if (pas && pas.rPassengers) {
+            for (const pass of pas.rPassengers) {
+              if (getLegalMovesForSquare(tempSt, r, c, pass).length > 0) return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  function getEmptyInitialZoneSquares(board, color, dims) {
+    const rows = color === 'w' ? [dims.offR + 6, dims.offR + 7] : [dims.offR, dims.offR + 1];
+    const empty = [];
+    for (const r of rows) {
+      for (let c = dims.offC; c < dims.offC + 8; c++) {
+        if (board[r][c] === null) empty.push({ r, c });
+      }
+    }
+    return empty;
+  }
+
+  /* =========================================================
+     6. PERMISSION & PHASE HELPERS
+     ========================================================= */
+  function isOnline() { return netMode !== 'local'; }
+  function canControlColor(color) { return !isOnline() || (isConnected && state.phase === 'playing' && getMyColor() === color); }
+
+  function getActiveClockColor() {
+    if (!state || state.phase !== 'playing' || state.gameOver || state.timeControl.baseMs === 0 || !state.clockStarted) return null;
+    if (state.pendingRedeploy) return state.pendingRedeploy.color;
+    return state.turn;
+  }
+
+  function getUiPhase() {
+    if (state.gameOver) return 'gameover';
+    if (state.phase === 'lobby') return 'lobby';
+    if (state.pendingRedeploy) return canControlColor(state.pendingRedeploy.color) ? 'my-interrupt' : 'opp-interrupt';
+    return canControlColor(state.turn) ? 'my-turn' : 'opp-turn';
+  }
+
+  /* =========================================================
+     7. NETWORK SYNC (PeerJS + Anti-Griefing + Lobby Ready)
+     ========================================================= */
+  function saveHostBackup() {
+    if (netMode === 'host' && currentRoomCode) {
+      try { localStorage.setItem(`vchess6_backup_${currentRoomCode}`, JSON.stringify(state)); } catch (e) {}
+    }
+  }
+
+  function sendSync(sfxHint = null) {
+    saveHostBackup();
+    if (isOnline() && conn && conn.open) conn.send({ type: 'SYNC', state, sfxHint });
+  }
+
+  function handleIncomingData(data) {
+    if (!data || !data.type) return;
+
+    if (data.type === 'ROOM_FULL') {
+      rejectedByFull = true;
+      showToast(lang === 'ko' ? '이미 대국 중인 방입니다. (만석으로 입장 거절됨)' : 'Room is already full (2/2).');
+      connBadgeKey = 'connFull';
+      updateConnBadge('err');
+      cleanupPeer();
+      document.getElementById('joinActive').style.display = 'none';
+      render();
+      return;
+    }
+
+    if (data.type === 'READY_TOGGLE' && netMode === 'host') {
+      const guestColor = state.hostColor === 'w' ? 'b' : 'w';
+      state.ready[guestColor] = !!data.ready;
+      checkLobbyStart();
+      return;
+    }
+
+    if (data.type === 'SYNC' && data.state) {
+      const wasConnected = isConnected;
+      if (netMode === 'join' && !isConnected) {
+        isConnected = true;
+        connBadgeKey = 'connJoined';
+        updateConnBadge('ok');
+      }
+      state = data.state;
+      if (netMode === 'join') {
+        flipped = (getMyColor() === 'b');
+        if (!wasConnected) {
+          showToast(lang === 'ko'
+            ? `방에 입장했습니다! (${modeLabel(state.config.mode)})`
+            : `Joined room! (${modeLabel(state.config.mode)})`);
+        }
+      }
+      selectedSq = null;
+      selectedTransport = null;
+      currentLegalMoves = [];
+      choosingRedeploySquare = false;
+      lastTickTs = Date.now();
+      saveHostBackup();
+
+      if (data.sfxHint === 'capture') SFX.capture();
+      else if (data.sfxHint === 'check') SFX.check();
+      else if (data.sfxHint === 'interrupt') SFX.interrupt();
+      else if (data.sfxHint === 'start') SFX.start();
+      else if (data.sfxHint === 'gameover') SFX.gameover();
+      else if (data.sfxHint === 'move') SFX.move();
+
+      render();
+      checkPendingRedeployPrompt();
+    }
+  }
+
+  function checkLobbyStart() {
+    if (state.phase === 'lobby' && state.ready.w && state.ready.b) {
+      state = createInitialState(state.config, 'playing', state.hostColor);
+      flipped = (getMyColor() === 'b');
+      selectedSq = null;
+      inspectedSq = null;
+      choosingRedeploySquare = false;
+      redeployModalShownId = null;
+      lastTickTs = Date.now();
+      SFX.start();
+      showToast(lang === 'ko' ? '양측 준비 완료! 대국을 시작합니다.' : 'Both players ready! Match started.');
+      sendSync('start');
+      render();
+    } else {
+      sendSync(null);
+      render();
+    }
+  }
+
+  let connBadgeStatus = '';
+  function updateConnBadge(status = connBadgeStatus) {
+    connBadgeStatus = status;
+    document.getElementById('connStatus').innerHTML = `<span class="conn-dot ${status}"></span>${t(connBadgeKey)}`;
+  }
+
+  function cleanupPeer() {
+    if (conn) { try { conn.close(); } catch(e){} conn = null; }
+    if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+    isConnected = false;
+    currentRoomCode = null;
+  }
+
+  function generateRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  function setupConnectionHandlers(connection) {
+    conn = connection;
+    conn.on('open', () => {
+      if (netMode === 'host') {
+        isConnected = true;
+        connBadgeKey = 'connConnected';
+        updateConnBadge('ok');
+        showToast(lang === 'ko' ? '상대방이 입장했습니다! 옵션을 확인하고 준비를 눌러주세요.' : 'Opponent joined! Review options and click Ready.');
+        sendSync(null);
+      } else {
+        connBadgeKey = 'connVerifying';
+        updateConnBadge('wait');
+      }
+      render();
+    });
+    conn.on('data', handleIncomingData);
+    conn.on('close', () => {
+      if (rejectedByFull) return;
+      isConnected = false;
+      if (netMode === 'host' && state.phase === 'lobby') {
+        const guestColor = state.hostColor === 'w' ? 'b' : 'w';
+        state.ready[guestColor] = false;
+      }
+      connBadgeKey = netMode === 'host' ? 'connReconnecting' : 'connDisconnected';
+      updateConnBadge('wait');
+      showToast(lang === 'ko' ? '상대방과 연결이 끊어졌습니다. 같은 코드로 재접속 가능합니다.' : 'Opponent disconnected. Reconnect using the same code.');
+      render();
+    });
+    conn.on('error', () => {
+      if (rejectedByFull) return;
+      isConnected = false;
+      connBadgeKey = 'connError';
+      updateConnBadge('err');
+      render();
+    });
+  }
+
+  /* =========================================================
+     8. GAME FLOW, STRUCTURED LOGS & MODALS
+     ========================================================= */
+  const modalBackdrop = document.getElementById('modalBackdrop');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalDesc = document.getElementById('modalDesc');
+  const modalActions = document.getElementById('modalActions');
+
+  function openModal(title, desc, buttonsHtml, onBind) {
+    modalTitle.textContent = title;
+    modalDesc.innerHTML = desc;
+    modalActions.innerHTML = buttonsHtml;
+    modalBackdrop.classList.add('open');
+    if (onBind) onBind(modalActions);
+  }
+  function closeModal() { modalBackdrop.classList.remove('open'); }
+
+  function checkPendingRedeployPrompt() {
+    if (!state.pendingRedeploy || state.gameOver) return;
+    const pr = state.pendingRedeploy;
+    if (!canControlColor(pr.color) || choosingRedeploySquare || redeployModalShownId === pr.id) return;
+
+    redeployModalShownId = pr.id;
+    SFX.interrupt();
+    const defName = pr.color === 'w' ? t('whiteFull') : t('blackFull');
+    openModal(
+      `${defName} · ${t('redepTitle')}`,
+      t('redepDesc')(pName(pr.capturedType), state.stocks[pr.color]),
+      `<button class="btn" id="btnPassRedep">${t('redepPass')}</button>
+       <button class="btn primary" id="btnDoRedep">${t('redepDo')}</button>`,
+      (el) => {
+        el.querySelector('#btnPassRedep').onclick = () => {
+          closeModal();
+          const nextTurn = pr.color;
+          state.pendingRedeploy = null;
+          redeployModalShownId = null;
+          finishTurn(nextTurn, 'move');
+        };
+        el.querySelector('#btnDoRedep').onclick = () => {
+          closeModal();
+          choosingRedeploySquare = true;
+          render();
+        };
+      }
+    );
+  }
+
+  function executeMove(move) {
+    if (!isOnline()) history.push(cloneState(state));
+    selectedSq = null;
+    inspectedSq = { r: move.to.r, c: move.to.c };
+    selectedTransport = null;
+    currentLegalMoves = [];
+
+    const moverColor = state.turn;
+    const oppColor = moverColor === 'w' ? 'b' : 'w';
+    const movingPiece = state.board[move.from.r][move.from.c];
+    const movingPas = state.turnPassives[`${move.from.r},${move.from.c}`] || {};
+    let capturedPiece = state.board[move.to.r][move.to.c];
+    if (move.special === 'enPassant' && move.epPawn) capturedPiece = state.board[move.epPawn.r][move.epPawn.c];
+
+    state.board = applyMoveToBoard(state.board, move);
+    state.lastMove = { from: move.from, to: move.to };
+    state.moveCount++;
+    state.clockStarted = true;
+
+    if (move.special === 'doublePawn') {
+      state.enPassant = { r: (move.from.r + move.to.r) / 2, c: move.to.c, pawnR: move.to.r, pawnC: move.to.c };
+    } else {
+      state.enPassant = null;
+    }
+
+    const logObj = {
+      num: state.moveCount,
+      kind: 'move',
+      color: moverColor,
+      piece: movingPiece.type,
+      from: sqName(move.from.r, move.from.c),
+      to: sqName(move.to.r, move.to.c),
+      captured: capturedPiece ? capturedPiece.type : null,
+      transport: move.special === 'rookTransport' ? {
+        type: state.board[move.passengerTo.r][move.passengerTo.c].type,
+        from: sqName(move.passengerFrom.r, move.passengerFrom.c),
+        to: sqName(move.passengerTo.r, move.passengerTo.c)
+      } : null,
+      tags: [] // structured tag objects: { cls, ko, en }
+    };
+
+    if (move.special === 'castle') logObj.tags.push({ cls: 'promo', ko: '캐슬링', en: 'Castle' });
+    else if (move.special === 'rookTransport') logObj.tags.push({ cls: 'trans', ko: '수송', en: 'Carry' });
+    else if (move.special === 'knightBoost') logObj.tags.push({ cls: 'spec', ko: '3+1', en: '3+1' });
+    else if (move.special === 'bishopStep') logObj.tags.push({ cls: 'spec', ko: '색전환', en: 'Step' });
+
+    if (state.config.mode === 'rp' && movingPas.rpEffect) {
+      if (movingPas.rpPriority) {
+        logObj.tags.push(movingPas.rpEffect === 'king'
+          ? { cls: 'rp-k', ko: '국왕파 우선', en: 'King Prio' }
+          : { cls: 'rp-q', ko: '여왕파 우선', en: 'Queen Prio' });
+      } else {
+        logObj.tags.push(movingPas.rpEffect === 'king'
+          ? { cls: 'rp-k', ko: '국왕 엄명', en: 'King Decree' }
+          : { cls: 'rp-q', ko: '여왕 눈치', en: 'Queen Gaze' });
+      }
+    }
+
+    state.logs.push(logObj);
+    const logIdx = state.logs.length - 1;
+    const baseSfx = capturedPiece ? 'capture' : 'move';
+    if (capturedPiece) SFX.capture(); else SFX.move();
+    render();
+
+    const endRow = moverColor === 'w' ? 0 : state.dims.rows - 1;
+    let endLinePawnPos = null;
+    if (movingPiece.type === 'P' && move.to.r === endRow) endLinePawnPos = { r: move.to.r, c: move.to.c };
+    else if (move.special === 'rookTransport') {
+      const pMoved = state.board[move.passengerTo.r][move.passengerTo.c];
+      if (pMoved && pMoved.type === 'P' && move.passengerTo.r === endRow) endLinePawnPos = { r: move.passengerTo.r, c: move.passengerTo.c };
+    }
+
+    const useStocksCaps = state.config.mode === 'variant' && state.config.variantOpts.stocksAndCaps;
+
+    const afterAttackerDecisions = () => {
+      if (state.timeControl.baseMs > 0 && state.timeControl.incMs > 0) state.clocks[moverColor] += state.timeControl.incMs;
+
+      if (useStocksCaps && capturedPiece && MAJOR_TYPES.includes(capturedPiece.type)) {
+        const emptySq = getEmptyInitialZoneSquares(state.board, oppColor, state.dims);
+        if (state.stocks[oppColor] >= 1 && emptySq.length > 0) {
+          state.pendingRedeploy = { id: `${state.moveCount}-${Date.now()}`, color: oppColor, capturedType: capturedPiece.type, logIdx };
+          lastTickTs = Date.now();
+          sendSync('interrupt');
+          render();
+          checkPendingRedeployPrompt();
+          return;
+        }
+      }
+      finishTurn(oppColor, baseSfx);
+    };
+
+    if (endLinePawnPos) {
+      const sqStr = sqName(endLinePawnPos.r, endLinePawnPos.c);
+      const promoButtons = MAJOR_TYPES.map(tp =>
+        `<button class="promo-btn" data-type="${tp}"><span class="icon">${ICONS[moverColor][tp]}</span>${pName(tp)}</button>`
+      ).join('');
+      const subtitle = useStocksCaps ? t('promoDescCaps')(sqStr)
+        : state.config.mode === 'rp' ? t('promoDescRp')(sqStr)
+        : t('promoDescStd')(sqStr);
+
+      openModal(t('promoTitle'), subtitle, `<div class="promo-grid">${promoButtons}</div>`, (el) => {
+        el.querySelectorAll('.promo-btn').forEach(btn => {
+          btn.onclick = () => {
+            const tp = btn.dataset.type;
+            state.board[endLinePawnPos.r][endLinePawnPos.c] = createPiece(moverColor, tp, { faction: null });
+            state.board[endLinePawnPos.r][endLinePawnPos.c].hasMoved = true;
+            state.logs[logIdx].tags.push({
+              cls: 'promo',
+              ko: `승급→${I18N.ko.pieceNames[tp]}`,
+              en: `Promo→${I18N.en.pieceNames[tp]}`
+            });
+            if (useStocksCaps) {
+              const counts = countPieces(state.board, state.dims);
+              if (counts[tp] > CAPS[tp]) {
+                state.logs[logIdx].tags.push({
+                  cls: 'over',
+                  ko: `오버캡 ${counts[tp]}/${CAPS[tp]}`,
+                  en: `Overcap ${counts[tp]}/${CAPS[tp]}`
+                });
+              }
+            }
+            closeModal();
+            render();
+            afterAttackerDecisions();
+          };
+        });
+      });
+      return;
+    }
+
+    if (useStocksCaps && movingPiece.type === 'P' && capturedPiece && MAJOR_TYPES.includes(capturedPiece.type)) {
+      const capType = capturedPiece.type;
+      const currentCounts = countPieces(state.board, state.dims);
+      if (currentCounts[capType] < CAPS[capType]) {
+        if (state.stocks[moverColor] >= 1) {
+          const nm = pName(capType);
+          openModal(
+            t('capPromoTitle')(nm),
+            t('capPromoDesc')(nm, currentCounts[capType], CAPS[capType], state.stocks[moverColor]),
+            `<button class="btn" id="btnSkipPromo">${t('capPromoSkip')}</button>
+             <button class="btn primary" id="btnDoPromo">${t('capPromoDo')(nm)}</button>`,
+            (el) => {
+              el.querySelector('#btnSkipPromo').onclick = () => { closeModal(); afterAttackerDecisions(); };
+              el.querySelector('#btnDoPromo').onclick = () => {
+                state.stocks[moverColor]--;
+                state.board[move.to.r][move.to.c] = createPiece(moverColor, capType);
+                state.board[move.to.r][move.to.c].hasMoved = true;
+                state.logs[logIdx].tags.push({
+                  cls: 'promo',
+                  ko: `스톡→${I18N.ko.pieceNames[capType]}`,
+                  en: `Stock→${I18N.en.pieceNames[capType]}`
+                });
+                closeModal();
+                render();
+                afterAttackerDecisions();
+              };
+            }
+          );
+          return;
+        }
+      } else {
+        state.logs[logIdx].tags.push({
+          cls: 'over',
+          ko: `상한(${currentCounts[capType]}/${CAPS[capType]}) 불가`,
+          en: `Cap(${currentCounts[capType]}/${CAPS[capType]})`
+        });
+        render();
+      }
+    }
+
+    afterAttackerDecisions();
+  }
+
+  function finishTurn(nextColor, sfxHint = 'move') {
+    state.turn = nextColor;
+    state.turnPassives = computeTurnPassives(state.board, nextColor, state.config, state.dims);
+    lastTickTs = Date.now();
+
+    const inCheck = isKingInCheck(state.board, nextColor, state.config, state.dims);
+    const anyLegal = hasAnyLegalMove(state, nextColor);
+    let finalSfx = sfxHint;
+
+    if (!anyLegal) {
+      if (inCheck) {
+        const winCol = nextColor === 'w' ? 'b' : 'w';
+        state.gameOver = { winnerColor: winCol, reasonKey: 'winCheckmate' };
+        state.logs.push({ num: state.moveCount, kind: 'result', winnerColor: winCol, reasonKey: 'winCheckmate', tags: [] });
+      } else {
+        state.gameOver = { winnerColor: null, reasonKey: 'drawStalemate' };
+        state.logs.push({ num: state.moveCount, kind: 'result', winnerColor: null, reasonKey: 'drawStalemate', tags: [] });
+      }
+      finalSfx = 'gameover';
+      SFX.gameover();
+    } else if (inCheck) {
+      finalSfx = 'check';
+      SFX.check();
+    }
+
+    sendSync(finalSfx);
+    render();
+  }
+
+  function onSquareClick(r, c) {
+    if (state.phase === 'lobby') return;
+
+    if (state.pendingRedeploy && !state.gameOver) {
+      if (canControlColor(state.pendingRedeploy.color) && choosingRedeploySquare) {
+        const pr = state.pendingRedeploy;
+        const validSquares = getEmptyInitialZoneSquares(state.board, pr.color, state.dims);
+        if (validSquares.some(sq => sq.r === r && sq.c === c)) {
+          const p = createPiece(pr.color, 'P');
+          const pawnRow = pr.color === 'w' ? state.dims.offR + 6 : state.dims.offR + 1;
+          if (r !== pawnRow) p.hasMoved = true;
+          state.board[r][c] = p;
+          state.stocks[pr.color]--;
+          const sqStr = sqName(r, c);
+          state.logs[pr.logIdx].tags.push({
+            cls: 'redep',
+            ko: `${pr.color === 'w' ? '백' : '흑'} 재배치(${sqStr})`,
+            en: `${pr.color === 'w' ? 'W' : 'B'} Redeploy(${sqStr})`
+          });
+          const nextTurn = pr.color;
+          state.pendingRedeploy = null;
+          choosingRedeploySquare = false;
+          redeployModalShownId = null;
+          inspectedSq = { r, c };
+          SFX.move();
+          finishTurn(nextTurn, 'move');
+          return;
+        }
+      }
+    }
+
+    const clickedPiece = state.board[r][c];
+    if (!state.gameOver && !state.pendingRedeploy && canControlColor(state.turn) && selectedSq) {
+      const matched = currentLegalMoves.find(m => m.to.r === r && m.to.c === c);
+      if (matched) { executeMove(matched); return; }
+    }
+
+    inspectedSq = clickedPiece ? { r, c } : null;
+
+    if (!state.gameOver && !state.pendingRedeploy && canControlColor(state.turn) && clickedPiece && clickedPiece.color === state.turn) {
+      if (selectedSq && selectedSq.r === r && selectedSq.c === c) {
+        selectedSq = null; selectedTransport = null; currentLegalMoves = [];
+      } else {
+        selectedSq = { r, c }; selectedTransport = null;
+        currentLegalMoves = getLegalMovesForSquare(state, r, c, null);
+      }
+    } else {
+      selectedSq = null; selectedTransport = null; currentLegalMoves = [];
+    }
+    render();
+  }
+
+  /* =========================================================
+     9. INSPECTOR, LEGEND, LOGS & RULES POPUP (BILINGUAL)
+     ========================================================= */
+  function renderInspector() {
+    const body = document.getElementById('inspectorBody');
+    body.classList.toggle('collapsed', inspectorCollapsed);
+    document.getElementById('btnToggleInspector').textContent = inspectorCollapsed ? t('expand') : t('collapse');
+    if (inspectorCollapsed) return;
+
+    if (!inspectedSq || !state.board[inspectedSq.r] || !state.board[inspectedSq.r][inspectedSq.c]) {
+      body.innerHTML = `<div class="insp-empty">${t('inspEmpty')}</div>`;
+      return;
+    }
+
+    const { r, c } = inspectedSq;
+    const p = state.board[r][c];
+    const cfg = state.config;
+    const ko = lang === 'ko';
+    const colorName = p.color === 'w' ? (ko ? '백 (White)' : 'White') : (ko ? '흑 (Black)' : 'Black');
+    const isActiveTurnPiece = (p.color === state.turn && !state.pendingRedeploy);
+    const pasMap = isActiveTurnPiece ? state.turnPassives : computeTurnPassives(state.board, p.color, cfg, state.dims);
+    const pas = pasMap[`${r},${c}`] || {};
+
+    let subLabel = `${ko ? '위치' : 'Square'}: ${sqName(r, c)}`;
+    let statusHtml = '';
+    let quoteHtml = '';
+    let rules = [];
+
+    if (cfg.mode === 'classic') {
+      statusHtml = `<div class="insp-status">${ko ? '일반 체스 표준 기물' : 'Standard FIDE Chess Piece'}</div>`;
+      rules = [ko ? '표준 FIDE 체스 이동 규칙을 따릅니다.' : 'Follows standard FIDE chess movement rules.'];
+      if (p.type === 'K' || p.type === 'R') rules.push(ko ? '조건 충족 시 표준 캐슬링이 가능합니다.' : 'Standard castling is allowed when conditions are met.');
+      if (p.type === 'P') rules.push(ko ? '앙파상 및 끝줄 도달 시 승급이 가능합니다.' : 'En passant and promotion on the far rank are enabled.');
+    } else if (cfg.mode === 'variant') {
+      const vo = cfg.variantOpts;
+      if (p.type === 'Q') {
+        if (!vo.queenLimit) statusHtml = `<div class="insp-status">${ko ? '퀸 제한 옵션 [꺼짐] · 무제한 이동' : 'Queen Limit [OFF] · Unlimited range'}</div>`;
+        else if (pas.qRestricted) statusHtml = `<div class="insp-status active-warn">${ko ? '킹 인접 페널티 발동 (이번 턴 1칸 제한)' : 'King Proximity Penalty Active (1-sq limit)'}</div>`;
+        else if (pas.qExempt) statusHtml = `<div class="insp-status active-good">${ko ? '초기 퀸 첫 이동 면제 (최대 7칸)' : 'Initial Queen 1st-Move Exemption (Max 7)'}</div>`;
+        else statusHtml = `<div class="insp-status">${ko ? '정상 상태 (전방위 최대 7칸)' : 'Normal State (Up to 7 squares)'}</div>`;
+        rules = [
+          vo.queenLimit
+            ? (ko ? '전방위 최대 <strong>7칸</strong>, 킹 인접 시 <strong>1칸</strong> 제한 (초기 1회 면제).' : 'Moves up to <strong>7 squares</strong>; restricted to <strong>1 square</strong> if adjacent to friendly King (1st move exempt).')
+            : `<span class="dim">${ko ? '퀸 제한 [꺼짐]' : 'Queen Limit [OFF]'}</span>`,
+          vo.stocksAndCaps
+            ? (ko ? '격파 시 스톡 1개로 초기 구역에 폰 재배치 가능.' : 'When captured, defender may spend 1 Stock to deploy a Pawn in home zone.')
+            : `<span class="dim">${ko ? '스톡·재배치 [꺼짐]' : 'Stocks & Redeploy [OFF]'}</span>`
+        ];
+      } else if (p.type === 'R') {
+        if (!vo.rookTransport) statusHtml = `<div class="insp-status">${ko ? '룩 수송 [꺼짐]' : 'Rook Transport [OFF]'} ${isCastlingEnabled(cfg) ? (ko ? '· 캐슬링 가능' : '· Castling ON') : ''}</div>`;
+        else if (pas.rPassengers && pas.rPassengers.length) {
+          const list = pas.rPassengers.map(x => `${pName(x.type)}(${sqName(x.r,x.c)})`).join(', ');
+          statusHtml = `<div class="insp-status active-good">${ko ? '수송 가능' : 'Can Carry'}: ${list}</div>`;
+        } else statusHtml = `<div class="insp-status">${ko ? '대각선 인접 아군 폰·킹 없음 (단독 이동)' : 'No diagonally adjacent friendly Pawn/King'}</div>`;
+        rules = [
+          vo.rookTransport
+            ? (ko ? '<strong>평행 수송:</strong> 대각선 인접 아군 폰·킹 동반 이동 (룩만 포획 가능).' : '<strong>Parallel Transport:</strong> Escorts diagonally adjacent friendly Pawn/King in same direction/distance (only Rook may capture).')
+            : `<span class="dim">${ko ? '룩 수송 [꺼짐]' : 'Rook Transport [OFF]'}</span>`,
+          vo.stocksAndCaps
+            ? (ko ? '격파 시 스톡 1개로 폰 재배치 가능.' : 'When captured, defender may spend 1 Stock to redeploy a Pawn.')
+            : `<span class="dim">${ko ? '스톡·재배치 [꺼짐]' : 'Stocks & Redeploy [OFF]'}</span>`
+        ];
+      } else if (p.type === 'N') {
+        if (!vo.knightBoost) statusHtml = `<div class="insp-status">${ko ? '나이트 3+1 [꺼짐] · 일반 2+1 도약' : 'Knight 3+1 [OFF] · Standard 2+1 jump'}</div>`;
+        else if (pas.nBoost) statusHtml = `<div class="insp-status active-purple">${ko ? '아군 나이트 십자 인접! 3+1 도약 가능' : 'Friendly Knight Orthogonally Adjacent! 3+1 Leap Ready'}</div>`;
+        else statusHtml = `<div class="insp-status">${ko ? '일반 이동 (2+1 도약)' : 'Normal State (2+1 jump)'}</div>`;
+        rules = [
+          vo.knightBoost
+            ? (ko ? '<strong>3+1 도약:</strong> 십자 인접 아군 나이트가 있으면 3+1 도약 선택 가능.' : '<strong>3+1 Leap:</strong> Unlocks extended 3+1 jumps when orthogonally adjacent to another friendly Knight.')
+            : `<span class="dim">${ko ? '나이트 3+1 [꺼짐]' : 'Knight 3+1 [OFF]'}</span>`,
+          vo.stocksAndCaps
+            ? (ko ? '격파 시 스톡 1개로 폰 재배치 가능.' : 'When captured, defender may spend 1 Stock to redeploy a Pawn.')
+            : `<span class="dim">${ko ? '스톡·재배치 [꺼짐]' : 'Stocks & Redeploy [OFF]'}</span>`
+        ];
+      } else if (p.type === 'B') {
+        if (!vo.bishopStep) statusHtml = `<div class="insp-status">${ko ? '비숍 +1 [꺼짐] · 일반 대각 이동' : 'Bishop +1 [OFF] · Standard diagonal'}</div>`;
+        else if (pas.bStep) statusHtml = `<div class="insp-status active-teal">${ko ? '상하좌우 공백! 색 전환 1칸 가능' : 'Orthogonals Clear! Color-Shift 1-Step Ready'}</div>`;
+        else statusHtml = `<div class="insp-status">${ko ? '상하좌우에 기물 존재 (일반 대각 이동)' : 'Orthogonally blocked (Diagonal moves only)'}</div>`;
+        rules = [
+          vo.bishopStep
+            ? (ko ? '<strong>색 전환 +1:</strong> 상하좌우 4칸 공백 시 빈칸 1칸 이동 (도착지 4칸도 공백).' : '<strong>Color-Shift Step:</strong> May step 1 square orthogonally if all 4 orthogonal neighbors at both origin and destination are empty.')
+            : `<span class="dim">${ko ? '비숍 +1 [꺼짐]' : 'Bishop +1 [OFF]'}</span>`,
+          vo.stocksAndCaps
+            ? (ko ? '격파 시 스톡 1개로 폰 재배치 가능.' : 'When captured, defender may spend 1 Stock to redeploy a Pawn.')
+            : `<span class="dim">${ko ? '스톡·재배치 [꺼짐]' : 'Stocks & Redeploy [OFF]'}</span>`
+        ];
+      } else if (p.type === 'P') {
+        const counts = countPieces(state.board, state.dims);
+        statusHtml = vo.stocksAndCaps
+          ? `<div class="insp-status">${ko ? '스톡' : 'Stocks'} ${state.stocks[p.color]}/3 · Q${counts.Q}/2 R${counts.R}/4 B${counts.B}/4 N${counts.N}/4</div>`
+          : `<div class="insp-status">${ko ? '일반 폰 (끝줄 무료 승급)' : 'Standard Pawn (Far-rank promotion)'}</div>`;
+        rules = [
+          vo.stocksAndCaps
+            ? (ko ? '<strong>포획 승급:</strong> 고급 기물 격파 직후 상한 미만이면 스톡 1개로 승급.' : '<strong>Capture Promotion:</strong> Capturing a major piece below its global cap lets you spend 1 Stock to promote immediately.')
+            : `<span class="dim">${ko ? '포획 승급 [꺼짐]' : 'Capture Promotion [OFF]'}</span>`,
+          ko ? '<strong>끝줄 승급:</strong> 끝줄 도달 시 상한·스톡 무관 무료 승급.' : '<strong>Far-Rank Promotion:</strong> Free promotion ignoring caps and stocks.'
+        ];
+      } else {
+        statusHtml = `<div class="insp-status">${isCastlingEnabled(cfg) ? (ko ? '주변 8칸 이동 · 캐슬링 가능' : '1-sq any direction · Castling ON') : (ko ? '주변 8칸 이동 (룩 수송 탑승 가능)' : '1-sq any direction (Can ride Rook Transport)')}</div>`;
+        rules = [isCastlingEnabled(cfg) ? (ko ? '표준 캐슬링이 활성화되어 있습니다.' : 'Standard castling is active.') : (ko ? '대각선 인접 아군 룩의 평행 수송으로 대피할 수 있습니다.' : 'Can be escorted via parallel transport by a diagonally adjacent friendly Rook.')];
+      }
+    } else if (cfg.mode === 'rp') {
+      const fLabel = p.faction === 'king' ? t('kingFaction') : p.faction === 'queen' ? t('queenFaction') : t('unaligned');
+      subLabel = `${ko ? '위치' : 'Square'}: ${sqName(r, c)} · ${fLabel}`;
+
+      if (!p.faction) {
+        if (p.type === 'P') {
+          statusHtml = `<div class="insp-status">${ko ? '무소속 평민 징집병 (파벌 제약 없음)' : 'Unaligned Commoner Conscript (No faction limits)'}</div>`;
+          quoteHtml = `<div class="insp-quote">${ko ? '"귀족 나리들 파벌 싸움엔 관심 없음. 수당만 제때 주면 앞으로 갑니다."' : '"Couldn\'t care less about noble court drama—just pay my wages and I\'ll march forward."'}</div>`;
+          rules = [ko ? '표준 폰 규칙으로 이동하며 끝줄 승급 시에도 <strong>무소속</strong>을 유지합니다.' : 'Moves normally and stays <strong>Unaligned</strong> even after promotion.'];
+        } else if (p.type === 'K' || p.type === 'Q') {
+          statusHtml = `<div class="insp-status">${ko ? '왕실 주군 (이동 변경 없음)' : 'Royal Sovereign (Standard movement)'}</div>`;
+          quoteHtml = p.type === 'K'
+            ? `<div class="insp-quote">${ko ? '"짐의 곁에 선 귀족들은 각을 잡거라."' : '"Stand at attention when beside the Crown."'}</div>`
+            : `<div class="insp-quote">${ko ? '"내 곁에선 품위를 지키도록 하세요."' : '"Maintain proper courtly poise in my presence."'}</div>`;
+          rules = [ko ? '주변 8칸의 귀족 기물(룩·나이트·비숍)에게 파벌 효과를 발동시킵니다.' : 'Triggers faction modifiers on adjacent noble pieces (Rook, Knight, Bishop).'];
+        } else {
+          statusHtml = `<div class="insp-status active-good">${ko ? '무소속 신흥 장군 (평민 승급 · 제약 없음)' : 'Unaligned Promoted Officer (No court penalties)'}</div>`;
+          quoteHtml = `<div class="insp-quote">${ko ? '"파벌 눈치 볼 필요 없는 자유로운 신흥 실세다!"' : '"Free from court politics—full power unleashed!"'}</div>`;
+          rules = [ko ? '폰에서 승급한 기물은 킹·퀸 인접 페널티를 전혀 받지 않습니다.' : 'Pieces promoted from Pawns suffer zero King/Queen proximity restrictions.'];
+        }
+      } else {
+        const ro = cfg.rpOpts;
+        const enabled = (p.type === 'N' && ro.rpKnight) || (p.type === 'R' && ro.rpRook) || (p.type === 'B' && ro.rpBishop);
+        const qSet = RP_QUOTES[lang][p.type][p.faction];
+        if (!enabled) {
+          statusHtml = `<div class="insp-status">${pName(p.type)} ${ko ? '파벌 기믹 [꺼짐]' : 'Faction Rule [OFF]'}</div>`;
+        } else if (pas.rpExempt) {
+          statusHtml = `<div class="insp-status active-good">${ko ? '초기 배치 첫 수 면제 적용 중 (정상 이동)' : '1st-Move Exemption Active (Normal move)'}</div>`;
+          quoteHtml = `<div class="insp-quote">${qSet.none}</div>`;
+        } else if (pas.rpEffect === 'king') {
+          statusHtml = `<div class="insp-status active-king">${ko ? '국왕 엄명 발동!' : "King's Decree Active!"} ${pas.rpPriority ? (ko ? '(국왕파 우선권)' : '(Faction Priority)') : ''}</div>`;
+          quoteHtml = `<div class="insp-quote">${pas.rpPriority ? qSet.both : qSet.king}</div>`;
+        } else if (pas.rpEffect === 'queen') {
+          statusHtml = `<div class="insp-status active-queen">${ko ? '여왕 눈치 발동!' : "Queen's Gaze Active!"} ${pas.rpPriority ? (ko ? '(여왕파 우선권)' : '(Faction Priority)') : ''}</div>`;
+          quoteHtml = `<div class="insp-quote">${pas.rpPriority ? qSet.both : qSet.queen}</div>`;
+        } else {
+          statusHtml = `<div class="insp-status">${ko ? '정상 상태 (주군 비인접)' : 'Normal State (Not adjacent to King/Queen)'}</div>`;
+          quoteHtml = `<div class="insp-quote">${qSet.none}</div>`;
+        }
+
+        if (p.type === 'N') {
+          rules = [
+            `<span class="${pas.rpEffect === 'king' ? '' : 'dim'}">${ko ? '<strong>킹 인접:</strong> L자 상실, 직선 최대 3칸 (장애물 불가)' : '<strong>Adj. King:</strong> Loses L-jump; moves up to 3 sq orthogonally (blocked by pieces)'}</span>`,
+            `<span class="${pas.rpEffect === 'queen' ? '' : 'dim'}">${ko ? '<strong>퀸 인접:</strong> 상하좌우 1칸으로 축소' : '<strong>Adj. Queen:</strong> Restricted to 1 square orthogonally'}</span>`
+          ];
+        } else if (p.type === 'R') {
+          rules = [
+            `<span class="${pas.rpEffect === 'king' ? '' : 'dim'}">${ko ? '<strong>킹 인접:</strong> 세로(전후) 이동만 가능' : '<strong>Adj. King:</strong> Vertical (file) movement only'}</span>`,
+            `<span class="${pas.rpEffect === 'queen' ? '' : 'dim'}">${ko ? '<strong>퀸 인접:</strong> 가로(좌우) 이동만 가능' : '<strong>Adj. Queen:</strong> Horizontal (rank) movement only'}</span>`
+          ];
+        } else if (p.type === 'B') {
+          rules = [
+            `<span class="${pas.rpEffect === 'king' ? '' : 'dim'}">${ko ? '<strong>킹 인접:</strong> 대각선 전진만 가능 (후퇴 불가)' : '<strong>Adj. King:</strong> Forward diagonals only (no retreat)'}</span>`,
+            `<span class="${pas.rpEffect === 'queen' ? '' : 'dim'}">${ko ? '<strong>퀸 인접:</strong> 대각선 최대 2칸 제한' : '<strong>Adj. Queen:</strong> Diagonal range capped at 2 squares'}</span>`
+          ];
+        }
+        rules.push(ko
+          ? `<strong>동시 인접 시:</strong> 소속(${p.faction === 'king' ? '국왕파' : '여왕파'}) 주군 효과 우선`
+          : `<strong>Adj. Both:</strong> Own sovereign (${p.faction === 'king' ? "King's" : "Queen's"}) rule takes priority`);
+      }
+    }
+
+    body.innerHTML = `
+      <div class="insp-header">
+        <div class="insp-icon"><span class="piece ${p.color}" style="font-size:1.75rem;">${ICONS[p.color][p.type]}</span></div>
+        <div>
+          <div class="insp-title">${colorName} ${pName(p.type)}</div>
+          <div class="insp-sub">${subLabel}</div>
+        </div>
+      </div>
+      ${statusHtml}
+      ${quoteHtml}
+      <ul class="insp-rules">${rules.map(x => `<li>${x}</li>`).join('')}</ul>
+    `;
+  }
+
+  function renderLegend() {
+    const grid = document.getElementById('legendGrid');
+    const m = state.config.mode;
+    const ko = lang === 'ko';
+    if (m === 'classic') {
+      grid.innerHTML = `
+        <div class="legend-item"><span class="leg-dot" style="background:#64748b"></span> ${ko ? '일반 이동' : 'Normal Move'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--danger)"></span> ${ko ? '적 포획' : 'Capture'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--success)"></span> ${ko ? '캐슬링' : 'Castling'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--gold)"></span> ${ko ? '직전 이동' : 'Last Move'}</div>
+      `;
+    } else if (m === 'variant') {
+      grid.innerHTML = `
+        <div class="legend-item"><span class="leg-dot" style="background:var(--accent)"></span> ${ko ? '룩 평행 수송' : 'Rook Transport'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--purple)"></span> ${ko ? '나이트 3+1' : 'Knight 3+1'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--teal)"></span> ${ko ? '비숍 색 전환' : 'Bishop +1 Step'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--danger)"></span> ${ko ? '퀸 1칸 제한' : 'Queen 1-Sq Cap'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--gold)"></span> ${ko ? '폰 재배치' : 'Pawn Redeploy'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--success)"></span> ${ko ? '캐슬링(수송OFF)' : 'Castle (Carry OFF)'}</div>
+      `;
+    } else {
+      grid.innerHTML = `
+        <div class="legend-item"><span class="leg-dot" style="background:var(--king-blue)"></span> ${ko ? '국왕파 / 엄명' : "King's Faction"}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--queen-red)"></span> ${ko ? '여왕파 / 눈치' : "Queen's Faction"}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--success)"></span> ${ko ? '캐슬링' : 'Castling'}</div>
+        <div class="legend-item"><span class="leg-dot" style="background:var(--danger)"></span> ${ko ? '적 포획' : 'Capture'}</div>
+      `;
+    }
+  }
+
+  function renderLogs() {
+    const logBox = document.getElementById('logBox');
+    document.getElementById('moveCountText').textContent = `${state.moveCount}${t('moveUnit')}`;
+    const ko = lang === 'ko';
+
+    logBox.innerHTML = state.logs.map(l => {
+      if (l.kind === 'result') {
+        const reason = t(l.reasonKey);
+        if (l.winnerColor) {
+          const wName = l.winnerColor === 'w' ? t('whiteFull') : t('blackFull');
+          return `<div class="log-entry"><span class="log-num">${l.num}.</span>🏆 ${wName} ${ko ? '승리' : 'Wins'} (${reason})</div>`;
+        }
+        return `<div class="log-entry"><span class="log-num">${l.num}.</span>🤝 ${reason}</div>`;
+      }
+      const cLabel = l.color === 'w' ? t('whiteShort') : t('blackShort');
+      let line = `${cLabel} ${pName(l.piece)} ${l.from}→${l.to}`;
+      if (l.captured) line += ` (×${pName(l.captured)})`;
+      if (l.transport) line += ` + ${pName(l.transport.type)}(${l.transport.from}→${l.transport.to})`;
+      const tagsHtml = (l.tags || []).map(tg => `<span class="tag ${tg.cls}">${ko ? tg.ko : tg.en}</span>`).join('');
+      return `<div class="log-entry"><span class="log-num">${l.num}.</span>${line} ${tagsHtml}</div>`;
+    }).join('');
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function openRulesModal() {
+    const m = state.config.mode;
+    const ko = lang === 'ko';
+    const titleEl = document.getElementById('rulesModalTitle');
+    const bodyEl = document.getElementById('rulesModalBody');
+    const chk = document.getElementById('chkHideRules');
+    chk.checked = localStorage.getItem(`vchess6_hide_${m}`) === '1';
+
+    if (m === 'classic') {
+      titleEl.textContent = ko ? '일반 체스 (표준 FIDE 룰)' : 'Standard Chess (FIDE Rules)';
+      bodyEl.innerHTML = ko ? `
+        <div class="rules-section">
+          <h4>표준 8x8 체스</h4>
+          <ul>
+            <li>기존 체스 규칙 그대로 진행합니다 (캐슬링, 앙파상, 끝줄 승급 모두 지원).</li>
+            <li>하단 방 옵션에서 언제든 <strong>변칙 모드</strong>나 <strong>파벌 RP</strong>로 전환할 수 있습니다.</li>
+          </ul>
+        </div>` : `
+        <div class="rules-section">
+          <h4>Standard 8x8 Chess</h4>
+          <ul>
+            <li>Played under standard FIDE rules (Castling, En Passant, and Promotion enabled).</li>
+            <li>Switch to <strong>Variant</strong> or <strong>Court RP</strong> anytime in the Room Options panel below.</li>
+          </ul>
+        </div>`;
+    } else if (m === 'variant') {
+      titleEl.textContent = ko ? '변칙 모드 전체 규칙' : 'Variant Mode Full Rules';
+      bodyEl.innerHTML = ko ? `
+        <div class="rules-section">
+          <h4>1. 보드 확장 & 커스텀 스위치</h4>
+          <ul>
+            <li><strong>보드 선택:</strong> 10x10(사방 회랑), 9x8(좌/우 단일 회랑), 8x8 중 선택할 수 있습니다.</li>
+            <li><strong>캐슬링:</strong> 룩 수송이 켜져 있으면 캐슬링이 삭제되며, 8x8·9x8에서 룩 수송을 끄면 표준 캐슬링이 활성화됩니다.</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>2. 스톡(3개) & 기물 상한 (Q2 / R4 / B4 / N4)</h4>
+          <ul>
+            <li><strong>포획 승급:</strong> 폰이 상대 Q/R/B/N을 잡은 직후 보드 위 합산 수가 상한 미만이면 스톡 1개로 즉시 승급 가능.</li>
+            <li><strong>끝줄 무료 승급:</strong> 끝줄 도달 시 상한·스톡 무시 무료 승급 (3/2 오버캡 가능).</li>
+            <li><strong>격파 즉시 폰 재배치:</strong> Q/R/B/N 격파 시 스톡 1개로 아군 초기 2줄 빈칸에 폰 재배치 가능 (수비 측 시계 작동).</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>3. 기물별 턴 시작 패시브</h4>
+          <ul>
+            <li><strong>퀸:</strong> 최대 7칸. 킹 인접 시 1칸 제한 (초기 퀸 첫 이동 1회 면제).</li>
+            <li><strong>룩:</strong> 대각선 인접 아군 폰·킹 평행 수송 (룩은 포획 가능, 수송 기물 경로·도착지 공백 필수).</li>
+            <li><strong>나이트:</strong> 십자 인접 아군 나이트가 있으면 3+1 도약 선택 가능.</li>
+            <li><strong>비숍:</strong> 상하좌우 4칸 공백 시 빈칸 1칸 이동 (도착지 4칸도 공백 필수).</li>
+          </ul>
+        </div>` : `
+        <div class="rules-section">
+          <h4>1. Expanded Boards & Custom Modifiers</h4>
+          <ul>
+            <li><strong>Board Sizes:</strong> Choose 10x10 (outer corridor ring), 9x8 (single left/right lane), or 8x8.</li>
+            <li><strong>Castling:</strong> Replaced by Rook Transport when active; standard castling enables on 8x8/9x8 if Rook Transport is toggled OFF.</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>2. Stocks (3) & Global Piece Caps (Q2 / R4 / B4 / N4)</h4>
+          <ul>
+            <li><strong>Capture Promotion:</strong> When a Pawn captures a major piece and the board total is below its cap, spend 1 Stock to promote immediately.</li>
+            <li><strong>Far-Rank Promotion:</strong> Free promotion ignoring caps and stocks (allows 3/2 overcap).</li>
+            <li><strong>Instant Pawn Redeploy:</strong> When your Q/R/B/N is captured, spend 1 Stock to deploy a Pawn onto an empty square in your home 2 rows (defender's clock runs during choice).</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>3. Turn-Start Piece Passives</h4>
+          <ul>
+            <li><strong>Queen:</strong> Up to 7 squares; capped at 1 square if adjacent to friendly King (1st move of initial Queen exempt).</li>
+            <li><strong>Rook:</strong> Parallel-transports a diagonally adjacent friendly Pawn or King (only Rook can capture; escorted piece path & destination must be empty).</li>
+            <li><strong>Knight:</strong> Gains extended 3+1 jumps when orthogonally adjacent to another friendly Knight.</li>
+            <li><strong>Bishop:</strong> May step 1 square orthogonally (color-shift) if all 4 orthogonal neighbors at both origin and destination are empty.</li>
+          </ul>
+        </div>`;
+    } else {
+      titleEl.textContent = ko ? '파벌 RP (국왕파 vs 여왕파) 규칙' : "Court RP (King's vs. Queen's Factions)";
+      bodyEl.innerHTML = ko ? `
+        <div class="rules-section">
+          <h4>1. 파벌 구성 (8x8 표준 보드 · 캐슬링 허용)</h4>
+          <ul>
+            <li><strong>여왕파 (붉은 링, a-d열):</strong> 좌측 룩·나이트·비숍</li>
+            <li><strong>국왕파 (푸른 링, e-h열):</strong> 우측 비숍·나이트·룩</li>
+            <li><strong>무소속:</strong> 킹·퀸(주군)과 평민 폰 (폰이 승급한 기물도 무소속 유지, 파벌 제약 없음)</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>2. 주군 인접 시 기물 변형 (동시 인접 시 소속 주군 우선)</h4>
+          <ul>
+            <li><strong>나이트:</strong> 킹 인접 시 <em>L자 상실 · 직선 최대 3칸</em> / 퀸 인접 시 <em>상하좌우 1칸 축소</em></li>
+            <li><strong>룩:</strong> 킹 인접 시 <em>세로(전후)만 이동</em> / 퀸 인접 시 <em>가로(좌우)만 이동</em></li>
+            <li><strong>비숍:</strong> 킹 인접 시 <em>대각선 전진만 가능</em> / 퀸 인접 시 <em>대각선 최대 2칸 제한</em></li>
+          </ul>
+        </div>` : `
+        <div class="rules-section">
+          <h4>1. Faction Setup (Standard 8x8 · Castling Enabled)</h4>
+          <ul>
+            <li><strong>Queen's Faction (Crimson Ring, Files a-d):</strong> Queenside Rook, Knight, Bishop.</li>
+            <li><strong>King's Faction (Royal Blue Ring, Files e-h):</strong> Kingside Bishop, Knight, Rook.</li>
+            <li><strong>Unaligned:</strong> King, Queen, and commoner Pawns (pieces promoted from Pawns stay Unaligned with zero penalties).</li>
+          </ul>
+        </div>
+        <div class="rules-section">
+          <h4>2. Sovereign Proximity Modifiers (Own Sovereign Wins Ties)</h4>
+          <ul>
+            <li><strong>Knight:</strong> Adj. King → <em>Straight orthogonal up to 3 sq</em> / Adj. Queen → <em>1 sq orthogonally</em></li>
+            <li><strong>Rook:</strong> Adj. King → <em>Vertical files only</em> / Adj. Queen → <em>Horizontal ranks only</em></li>
+            <li><strong>Bishop:</strong> Adj. King → <em>Forward diagonals only</em> / Adj. Queen → <em>Max 2 sq diagonally</em></li>
+          </ul>
+        </div>`;
+    }
+    document.getElementById('rulesBackdrop').classList.add('open');
+  }
+
+  function closeRulesModal() {
+    const m = state.config.mode;
+    try {
+      if (document.getElementById('chkHideRules').checked) localStorage.setItem(`vchess6_hide_${m}`, '1');
+      else localStorage.removeItem(`vchess6_hide_${m}`);
+    } catch (e) {}
+    document.getElementById('rulesBackdrop').classList.remove('open');
+  }
+
+  /* =========================================================
+     10. STATIC UI TRANSLATION SYNC & MAIN RENDER
+     ========================================================= */
+  function populateTimeSelects() {
+    const optsHtml = `
+      <option value="none">${t('timeUnlimited')}</option>
+      <option value="15+10">${t('time15')}</option>
+      <option value="10+10">${t('time10')}</option>
+      <option value="5+5">${t('time5')}</option>
+    `;
+    ['localTimeSelect', 'hostTimeSelect', 'hostLiveTimeSelect'].forEach(id => {
+      const el = document.getElementById(id);
+      const cur = el.value || (id === 'localTimeSelect' ? 'none' : '15+10');
+      el.innerHTML = optsHtml;
+      el.value = cur;
+    });
+  }
+
+  function applyStaticLanguage() {
+    document.documentElement.lang = lang;
+    document.getElementById('langKoBtn').classList.toggle('active', lang === 'ko');
+    document.getElementById('langEnBtn').classList.toggle('active', lang === 'en');
+
+    document.getElementById('lblControlsTitle').textContent = t('controlsTitle');
+    document.getElementById('btnRules').textContent = t('btnRules');
+    document.getElementById('btnUndo').textContent = t('btnUndo');
+    document.getElementById('btnFlip').textContent = t('btnFlip');
+    document.getElementById('btnSound').textContent = SFX.isEnabled() ? t('btnSoundOn') : t('btnSoundOff');
+
+    document.getElementById('lblStocksTitle').textContent = t('stocksTitle');
+    document.getElementById('lblStockW').textContent = t('whiteFull');
+    document.getElementById('lblStockB').textContent = t('blackFull');
+    document.getElementById('lblCapsTitle').textContent = t('capsTitle');
+    document.getElementById('lblCapsSub').textContent = t('capsSub');
+    document.getElementById('lblFactionTitle').textContent = t('factionTitle');
+    document.getElementById('lblLogTitle').textContent = t('logTitle');
+
+    document.getElementById('lblClockW').textContent = t('whiteShort');
+    document.getElementById('lblClockB').textContent = t('blackShort');
+    document.getElementById('lblTransportPrefix').textContent = t('transportPrefix');
+
+    document.getElementById('lblLobbyTitle').textContent = t('lobbyTitle');
+    document.getElementById('lblLobbyHint').textContent = t('lobbyHint');
+    document.getElementById('btnSwapSides').textContent = t('btnSwapSides');
+    document.getElementById('btnLobbyRules').textContent = t('btnLobbyRules');
+
+    document.getElementById('modeBtnClassic').textContent = t('modeClassic');
+    document.getElementById('modeBtnVariant').textContent = t('modeVariant');
+    document.getElementById('modeBtnRp').textContent = t('modeRp');
+    document.getElementById('lblClassicDesc').textContent = t('classicDesc');
+    document.getElementById('lblBoardSize').textContent = t('lblBoardSize');
+    document.querySelector('[data-size="10x10"]').textContent = t('size10');
+    document.querySelector('[data-size="9x8_left"]').textContent = t('size9L');
+    document.querySelector('[data-size="9x8_right"]').textContent = t('size9R');
+    document.querySelector('[data-size="8x8"]').textContent = t('size8');
+
+    document.getElementById('lblSubRules').textContent = t('lblSubRules');
+    document.getElementById('lblOptStocks').textContent = t('optStocks');
+    document.getElementById('lblOptQueen').textContent = t('optQueen');
+    document.getElementById('lblOptRook').textContent = t('optRook');
+    document.getElementById('lblOptKnight').textContent = t('optKnight');
+    document.getElementById('lblOptBishop').textContent = t('optBishop');
+
+    document.getElementById('lblRpPieces').textContent = t('lblRpPieces');
+    document.getElementById('lblOptRpN').textContent = pName('N');
+    document.getElementById('lblOptRpR').textContent = pName('R');
+    document.getElementById('lblOptRpB').textContent = pName('B');
+    document.getElementById('lblRpNote').textContent = t('rpNote');
+    document.getElementById('lblRpExtra').textContent = t('lblRpExtra');
+    document.getElementById('lblOptRpExempt').textContent = t('optRpExempt');
+    document.getElementById('lblOptRpEnemy').textContent = t('optRpEnemy');
+
+    document.getElementById('lblNetTitle').textContent = t('netTitle');
+    document.getElementById('tabLocal').textContent = t('tabLocal');
+    document.getElementById('tabHost').textContent = t('tabHost');
+    document.getElementById('tabJoin').textContent = t('tabJoin');
+    document.getElementById('btnApplyLocalTime').textContent = t('btnApply');
+    document.getElementById('btnCreateRoom').textContent = t('btnCreateRoom');
+    document.getElementById('lblRoomCode').textContent = t('lblRoomCode');
+    document.getElementById('btnCopyCode').textContent = t('btnCopy');
+    document.getElementById('btnCopyInvite').textContent = t('btnInvite');
+    document.getElementById('btnCloseRoom').textContent = t('btnCloseRoom');
+    document.getElementById('joinCodeInput').placeholder = t('joinPlaceholder');
+    document.getElementById('btnJoinRoom').textContent = t('btnJoin');
+    document.getElementById('btnLeaveRoom').textContent = t('btnLeave');
+    if (currentRoomCode) {
+      document.getElementById('joinedRoomLabel').textContent = `${t('lblRoomCode')}: ${currentRoomCode}`;
+    }
+
+    document.getElementById('lblInspectorTitle').textContent = t('inspectorTitle');
+    document.getElementById('lblLegendTitle').textContent = t('legendTitle');
+    document.getElementById('lblHideRules').textContent = t('hideRulesLabel');
+    document.getElementById('btnCloseRules').textContent = t('btnConfirm');
+
+    populateTimeSelects();
+    updateConnBadge();
+  }
+
+  function formatClock(ms) {
+    if (state.timeControl.baseMs === 0) return '∞';
+    const clamped = Math.max(0, ms);
+    const totalSec = Math.ceil(clamped / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    if (clamped < 20000 && clamped > 0) {
+      const tenths = Math.floor((clamped % 1000) / 100);
+      return `${String(m).padStart(2,'0')}:${String(Math.floor(clamped/1000)%60).padStart(2,'0')}.${tenths}`;
+    }
+    return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  }
+
+  function renderClocks() {
+    const activeClock = getActiveClockColor();
+    const myCol = getMyColor();
+    ['w', 'b'].forEach(col => {
+      const u = col.toUpperCase();
+      const chip = document.getElementById(`clockChip${u}`);
+      const timeEl = document.getElementById(`clockTime${u}`);
+      const roleEl = document.getElementById(`roleTag${u}`);
+
+      timeEl.textContent = formatClock(state.clocks[col]);
+      const isRun = activeClock === col;
+      const isLow = state.timeControl.baseMs > 0 && state.clocks[col] > 0 && state.clocks[col] <= 30000;
+      chip.className = 'clock-chip';
+      if (isRun) {
+        chip.classList.add('running');
+        if (state.pendingRedeploy) chip.classList.add('interrupt-clock');
+      }
+      if (isLow) chip.classList.add('low-time');
+
+      if (isOnline()) {
+        roleEl.style.display = 'inline-block';
+        roleEl.textContent = myCol === col ? t('meTag') : t('oppTag');
+        roleEl.className = myCol === col ? 'role-tag me' : 'role-tag';
+      } else {
+        roleEl.style.display = 'none';
+      }
+    });
+  }
+
+  function startClockLoop() {
+    if (clockInterval) clearInterval(clockInterval);
+    lastTickTs = Date.now();
+    clockInterval = setInterval(() => {
+      const now = Date.now();
+      const dt = now - lastTickTs;
+      lastTickTs = now;
+      const active = getActiveClockColor();
+      if (!active || (isOnline() && !isConnected)) return;
+
+      state.clocks[active] = Math.max(0, state.clocks[active] - dt);
+      renderClocks();
+
+      if (state.clocks[active] <= 0 && !state.gameOver && canControlColor(active)) {
+        const winCol = active === 'w' ? 'b' : 'w';
+        state.gameOver = { winnerColor: winCol, reasonKey: 'winTimeout' };
+        state.pendingRedeploy = null;
+        choosingRedeploySquare = false;
+        closeModal();
+        state.logs.push({ num: state.moveCount, kind: 'result', winnerColor: winCol, reasonKey: 'winTimeout', tags: [] });
+        SFX.gameover();
+        sendSync('gameover');
+        render();
+      }
+    }, 100);
+  }
+
+  function renderOptionsCard() {
+    const cfg = state.config;
+    const canEdit = !isOnline() || (netMode === 'host' && state.phase === 'lobby');
+
+    document.getElementById('modeBtnClassic').classList.toggle('active', cfg.mode === 'classic');
+    document.getElementById('modeBtnVariant').classList.toggle('active', cfg.mode === 'variant');
+    document.getElementById('modeBtnRp').classList.toggle('active', cfg.mode === 'rp');
+
+    ['modeBtnClassic', 'modeBtnVariant', 'modeBtnRp'].forEach(id => {
+      document.getElementById(id).disabled = !canEdit;
+    });
+
+    document.getElementById('subOptsClassic').style.display = cfg.mode === 'classic' ? 'flex' : 'none';
+    document.getElementById('subOptsVariant').style.display = cfg.mode === 'variant' ? 'flex' : 'none';
+    document.getElementById('subOptsRp').style.display = cfg.mode === 'rp' ? 'flex' : 'none';
+
+    const note = document.getElementById('optLockNote');
+    if (!isOnline()) note.textContent = t('lockLocal');
+    else if (netMode === 'host' && state.phase === 'lobby') note.textContent = t('lockHostLobby');
+    else if (state.phase === 'lobby') note.textContent = t('lockGuestLobby');
+    else note.textContent = t('lockPlaying');
+
+    document.querySelectorAll('.size-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.size === cfg.boardSize);
+      b.disabled = !canEdit;
+    });
+
+    const syncChk = (id, val) => {
+      const el = document.getElementById(id);
+      el.checked = !!val;
+      el.disabled = !canEdit;
+      el.parentElement.classList.toggle('disabled', !canEdit);
+    };
+    syncChk('optStocksCaps', cfg.variantOpts.stocksAndCaps);
+    syncChk('optQueenLimit', cfg.variantOpts.queenLimit);
+    syncChk('optRookTransport', cfg.variantOpts.rookTransport);
+    syncChk('optKnightBoost', cfg.variantOpts.knightBoost);
+    syncChk('optBishopStep', cfg.variantOpts.bishopStep);
+    syncChk('optRpKnight', cfg.rpOpts.rpKnight);
+    syncChk('optRpRook', cfg.rpOpts.rpRook);
+    syncChk('optRpBishop', cfg.rpOpts.rpBishop);
+    syncChk('optRpFirstExempt', cfg.rpOpts.firstMoveExempt);
+    syncChk('optRpEnemyRoyal', cfg.rpOpts.enemyRoyal);
+
+    const hostLiveSel = document.getElementById('hostLiveTimeSelect');
+    if (hostLiveSel) {
+      hostLiveSel.value = cfg.timeKey;
+      hostLiveSel.disabled = !(netMode === 'host' && state.phase === 'lobby');
+    }
+  }
+
+  function renderLobbyOverlay() {
+    const overlay = document.getElementById('lobbyOverlay');
+    const show = isOnline() && state.phase === 'lobby';
+    overlay.classList.toggle('open', show);
+    if (!show) return;
+
+    const cfg = state.config;
+    const myCol = getMyColor();
+    const ko = lang === 'ko';
+    let optDesc = '';
+    if (cfg.mode === 'classic') {
+      optDesc = ko ? '8x8 표준 보드 · FIDE 정석 체스' : 'Standard 8x8 Board · FIDE Rules';
+    } else if (cfg.mode === 'variant') {
+      const vo = cfg.variantOpts;
+      const onList = [];
+      if (vo.stocksAndCaps) onList.push(t('optStocks'));
+      if (vo.queenLimit) onList.push(t('optQueen'));
+      if (vo.rookTransport) onList.push(t('optRook'));
+      if (vo.knightBoost) onList.push(t('optKnight'));
+      if (vo.bishopStep) onList.push(t('optBishop'));
+      optDesc = `${sizeLabel(cfg.boardSize)} · ${ko ? '활성' : 'Active'}: ${onList.length ? onList.join(', ') : (ko ? '없음(클래식)' : 'None (Classic)')}`;
+    } else {
+      const ro = cfg.rpOpts;
+      const onList = [];
+      if (ro.rpKnight) onList.push(pName('N'));
+      if (ro.rpRook) onList.push(pName('R'));
+      if (ro.rpBishop) onList.push(pName('B'));
+      optDesc = `8x8 · ${t('lblRpPieces')}: ${onList.join(', ') || (ko ? '없음' : 'None')} · ${t('optRpExempt')}: ${ro.firstMoveExempt ? 'ON' : 'OFF'}${ro.enemyRoyal ? ` · ${t('optRpEnemy')}: ON` : ''}`;
+    }
+
+    const timeText = cfg.timeKey === 'none' ? t('timeUnlimitedShort') : TIME_PRESETS[cfg.timeKey].label;
+    document.getElementById('lobbySummary').innerHTML = `
+      <div>${ko ? '모드' : 'Mode'}: <strong>${modeLabel(cfg.mode)}</strong> &nbsp;|&nbsp; ${ko ? '시간' : 'Time'}: <strong>${timeText}</strong></div>
+      <div style="margin-top:3px; font-size:0.77rem; color:var(--muted);">${optDesc}</div>
+    `;
+
+    const wIsHost = state.hostColor === 'w';
+    document.getElementById('slotNameW').textContent = `${t('whiteFull')} · ${wIsHost ? t('slotHost') : t('slotGuest')}${myCol === 'w' ? ` (${t('meTag')})` : ''}`;
+    document.getElementById('slotNameB').textContent = `${t('blackFull')} · ${!wIsHost ? t('slotHost') : t('slotGuest')}${myCol === 'b' ? ` (${t('meTag')})` : ''}`;
+
+    const slotW = document.getElementById('slotW');
+    const slotB = document.getElementById('slotB');
+    slotW.classList.toggle('ready', state.ready.w);
+    slotB.classList.toggle('ready', state.ready.b);
+
+    const wPresent = wIsHost || isConnected;
+    const bPresent = !wIsHost || isConnected;
+    document.getElementById('slotStateW').textContent = !wPresent ? t('slotWaitingJoin') : state.ready.w ? t('slotReady') : t('slotNotReady');
+    document.getElementById('slotStateB').textContent = !bPresent ? t('slotWaitingJoin') : state.ready.b ? t('slotReady') : t('slotNotReady');
+
+    const readyBtn = document.getElementById('btnReadyToggle');
+    const myReady = state.ready[myCol];
+    readyBtn.disabled = !isConnected;
+    readyBtn.textContent = myReady ? t('btnUnready') : t('btnReady');
+    readyBtn.className = myReady ? 'btn' : 'btn success';
+
+    document.getElementById('btnSwapSides').style.display = netMode === 'host' ? 'inline-block' : 'none';
+  }
+
+  function render() {
+    const phase = getUiPhase();
+    const hudBar = document.getElementById('hudBar');
+    const boardWrapper = document.getElementById('boardWrapper');
+    const turnText = document.getElementById('turnText');
+    const statusPill = document.getElementById('statusPill');
+    const ko = lang === 'ko';
+
+    hudBar.className = 'hud-bar';
+    boardWrapper.className = 'board-wrapper';
+    if (phase !== 'gameover' && phase !== 'lobby') {
+      hudBar.classList.add(`state-${phase}`);
+      boardWrapper.classList.add(`state-${phase}`);
+    }
+
+    if (state.gameOver) {
+      turnText.textContent = t('hudGameOver');
+      statusPill.className = 'status-pill gameover';
+      const reason = t(state.gameOver.reasonKey);
+      if (state.gameOver.winnerColor) {
+        const wName = state.gameOver.winnerColor === 'w' ? t('whiteShort') : t('blackShort');
+        statusPill.textContent = `${wName} ${ko ? '승' : 'Wins'} (${reason})`;
+      } else {
+        statusPill.textContent = reason;
+      }
+      document.title = `${t('hudGameOver')} · ${t('docTitleBase')}`;
+    } else if (phase === 'lobby') {
+      turnText.textContent = t('hudLobby');
+      statusPill.className = 'status-pill';
+      statusPill.textContent = isConnected ? t('hudLobbyReady') : t('hudLobbyWait');
+      document.title = `${t('hudLobby')} · ${t('docTitleBase')}`;
+    } else if (phase === 'my-interrupt') {
+      const cName = state.pendingRedeploy.color === 'w' ? t('whiteShort') : t('blackShort');
+      turnText.textContent = `${cName} · ${t('hudRedepChoice')}`;
+      statusPill.className = 'status-pill redeploy';
+      statusPill.textContent = choosingRedeploySquare ? t('hudRedepClick') : t('hudRedepChoice');
+      document.title = `[${t('hudRedepChoice')}!] ${t('docTitleBase')}`;
+    } else if (phase === 'opp-interrupt') {
+      turnText.textContent = t('hudOppRedep');
+      statusPill.className = 'status-pill redeploy';
+      statusPill.textContent = t('hudOppRedepSub');
+      document.title = `${t('hudOppRedep')} · ${t('docTitleBase')}`;
+    } else {
+      const colorShort = state.turn === 'w' ? t('whiteShort') : t('blackShort');
+      const colorFull = state.turn === 'w' ? t('whiteFull') : t('blackFull');
+      const inCheck = isKingInCheck(state.board, state.turn, state.config, state.dims);
+      if (isOnline()) {
+        turnText.textContent = phase === 'my-turn' ? `${t('hudMyTurn')} (${colorShort})` : `${t('hudOppTurn')} (${colorShort})`;
+        document.title = phase === 'my-turn' ? `[${t('hudMyTurn')}!] ${t('docTitleBase')}` : `${t('hudOppTurn')} · ${t('docTitleBase')}`;
+      } else {
+        turnText.textContent = ko ? `${colorFull} 턴` : `${colorFull}'s Turn`;
+        document.title = `${modeLabel(state.config.mode)} · ${t('docTitleBase')}`;
+      }
+      if (inCheck) { statusPill.className = 'status-pill check'; statusPill.textContent = t('hudCheck'); }
+      else if (phase === 'my-turn' && isOnline()) { statusPill.className = 'status-pill my-turn'; statusPill.textContent = t('hudMyTurn'); }
+      else { statusPill.className = 'status-pill'; statusPill.textContent = isOnline() ? t('hudThinking') : modeLabel(state.config.mode); }
+    }
+
+    renderClocks();
+    renderLobbyOverlay();
+    renderOptionsCard();
+
+    // Transport bar
+    const transportBar = document.getElementById('transportBar');
+    const transportButtons = document.getElementById('transportButtons');
+    let showTransport = false;
+    if (selectedSq && phase === 'my-turn') {
+      const sp = state.board[selectedSq.r][selectedSq.c];
+      const pas = state.turnPassives[`${selectedSq.r},${selectedSq.c}`];
+      if (sp && sp.type === 'R' && pas && pas.rPassengers && pas.rPassengers.length > 0) {
+        showTransport = true;
+        transportButtons.innerHTML = '';
+        const soloBtn = document.createElement('button');
+        soloBtn.className = `t-btn ${selectedTransport === null ? 'selected' : ''}`;
+        soloBtn.textContent = t('soloMove');
+        soloBtn.onclick = () => {
+          selectedTransport = null;
+          currentLegalMoves = getLegalMovesForSquare(state, selectedSq.r, selectedSq.c, null);
+          render();
+        };
+        transportButtons.appendChild(soloBtn);
+
+        pas.rPassengers.forEach(pass => {
+          const isSel = selectedTransport && selectedTransport.r === pass.r && selectedTransport.c === pass.c;
+          const btn = document.createElement('button');
+          btn.className = `t-btn ${isSel ? 'selected' : ''}`;
+          btn.textContent = `${pName(pass.type)}(${sqName(pass.r, pass.c)}) ${t('escortSuffix')}`;
+          btn.onclick = () => {
+            selectedTransport = pass;
+            currentLegalMoves = getLegalMovesForSquare(state, selectedSq.r, selectedSq.c, pass);
+            render();
+          };
+          transportButtons.appendChild(btn);
+        });
+      }
+    }
+    transportBar.classList.toggle('active', showTransport);
+
+    // Dynamic Board Grid
+    const { rows, cols, offR, offC } = state.dims;
+    const boardGrid = document.getElementById('boardGrid');
+    boardGrid.style.gridTemplateColumns = `20px repeat(${cols}, 1fr)`;
+    boardGrid.style.gridTemplateRows = `repeat(${rows}, 1fr) 20px`;
+    boardGrid.style.aspectRatio = `${cols} / ${rows}`;
+    boardGrid.innerHTML = '';
+
+    const redeployTargets = (phase === 'my-interrupt' && choosingRedeploySquare)
+      ? getEmptyInitialZoneSquares(state.board, state.pendingRedeploy.color, state.dims)
+      : [];
+    const kingInCheckPos = (state.phase === 'playing' && !state.pendingRedeploy && isKingInCheck(state.board, state.turn, state.config, state.dims))
+      ? findKing(state.board, state.turn, state.dims)
+      : null;
+
+    for (let vr = 0; vr < rows; vr++) {
+      const r = flipped ? rows - 1 - vr : vr;
+      const rowCoord = document.createElement('div');
+      rowCoord.className = 'coord';
+      rowCoord.textContent = rows - r;
+      boardGrid.appendChild(rowCoord);
+
+      for (let vc = 0; vc < cols; vc++) {
+        const c = flipped ? cols - 1 - vc : vc;
+        const sq = document.createElement('div');
+        const isInner = r >= offR && r < offR + 8 && c >= offC && c < offC + 8;
+        const isLight = (r + c) % 2 === 0;
+        sq.className = `sq ${isInner ? 'inner' : 'outer'} ${isLight ? 'light' : 'dark'}`;
+
+        if (isInner && (rows > 8 || cols > 8)) {
+          if (r === offR && offR > 0) sq.classList.add(flipped ? 'border-bottom' : 'border-top');
+          if (r === offR + 7 && offR + 8 < rows) sq.classList.add(flipped ? 'border-top' : 'border-bottom');
+          if (c === offC && offC > 0) sq.classList.add(flipped ? 'border-right' : 'border-left');
+          if (c === offC + 7 && offC + 8 < cols) sq.classList.add(flipped ? 'border-left' : 'border-right');
+        }
+
+        if (state.lastMove) {
+          if (state.lastMove.from.r === r && state.lastMove.from.c === c) sq.classList.add('last-from');
+          if (state.lastMove.to.r === r && state.lastMove.to.c === c) sq.classList.add('last-to');
+        }
+        if (selectedSq && selectedSq.r === r && selectedSq.c === c) sq.classList.add('selected');
+        else if (inspectedSq && inspectedSq.r === r && inspectedSq.c === c) sq.classList.add('inspected');
+        if (selectedTransport && selectedTransport.r === r && selectedTransport.c === c) sq.classList.add('passenger-hl');
+        if (kingInCheckPos && kingInCheckPos.r === r && kingInCheckPos.c === c) sq.classList.add('in-check');
+        if (redeployTargets.some(t => t.r === r && t.c === c)) sq.classList.add('redeploy-target');
+
+        const p = state.board[r][c];
+        if (p) {
+          if (state.config.mode === 'rp' && p.faction) {
+            sq.innerHTML += `<div class="faction-ring ${p.faction}"></div>`;
+            sq.innerHTML += `<span class="faction-badge ${p.faction}">${p.faction === 'king' ? t('badgeKing') : t('badgeQueen')}</span>`;
+          }
+          const span = document.createElement('span');
+          span.className = `piece ${p.color}`;
+          span.textContent = ICONS[p.color][p.type];
+          sq.appendChild(span);
+
+          if (p.color === state.turn && state.phase === 'playing' && !state.pendingRedeploy && !state.gameOver) {
+            const pas = state.turnPassives[`${r},${c}`];
+            if (pas) {
+              if (pas.qRestricted) sq.innerHTML += `<span class="passive-tag q-nerf">${t('tag1Step')}</span>`;
+              else if (pas.nBoost) sq.innerHTML += '<span class="passive-tag n-boost">3+1</span>';
+              else if (pas.bStep) sq.innerHTML += '<span class="passive-tag b-step">+1</span>';
+              else if (pas.rPassengers && pas.rPassengers.length > 0) sq.innerHTML += `<span class="passive-tag r-trans">${t('tagTransport')}</span>`;
+              else if (pas.rpEffect === 'king') sq.innerHTML += `<span class="passive-tag rp-king">${pas.rpPriority ? t('tagKingPrio') : t('tagKingOrder')}</span>`;
+              else if (pas.rpEffect === 'queen') sq.innerHTML += `<span class="passive-tag rp-queen">${pas.rpPriority ? t('tagQueenPrio') : t('tagQueenWatch')}</span>`;
+            }
+          }
+        }
+
+        const moveObj = currentLegalMoves.find(m => m.to.r === r && m.to.c === c);
+        if (moveObj) {
+          if (moveObj.capture) {
+            const ring = document.createElement('div');
+            ring.className = 'capture-ring';
+            if (moveObj.special === 'knightBoost') ring.classList.add('special-knight');
+            if (moveObj.special === 'rookTransport') ring.classList.add('special-transport');
+            sq.appendChild(ring);
+          } else {
+            const dot = document.createElement('div');
+            dot.className = 'move-dot';
+            if (moveObj.special === 'knightBoost') dot.classList.add('special-knight');
+            if (moveObj.special === 'bishopStep') dot.classList.add('special-bishop');
+            if (moveObj.special === 'rookTransport') dot.classList.add('special-transport');
+            if (moveObj.special === 'castle') dot.classList.add('special-castle');
+            sq.appendChild(dot);
+          }
+        }
+
+        sq.onclick = () => onSquareClick(r, c);
+        boardGrid.appendChild(sq);
+      }
+    }
+
+    boardGrid.appendChild(document.createElement('div'));
+    for (let vc = 0; vc < cols; vc++) {
+      const c = flipped ? cols - 1 - vc : vc;
+      const colCoord = document.createElement('div');
+      colCoord.className = 'coord';
+      colCoord.textContent = COLS[c];
+      boardGrid.appendChild(colCoord);
+    }
+
+    // Left Mode-Specific Resource Panels
+    const showVarRes = state.config.mode === 'variant' && state.config.variantOpts.stocksAndCaps;
+    const showRpRes = state.config.mode === 'rp';
+    document.getElementById('variantResourceWrap').style.display = showVarRes ? 'flex' : 'none';
+    document.getElementById('rpFactionWrap').style.display = showRpRes ? 'block' : 'none';
+
+    if (showVarRes) {
+      ['w', 'b'].forEach(col => {
+        const s = state.stocks[col];
+        const u = col.toUpperCase();
+        document.getElementById(`stockDots${u}`).textContent = '●'.repeat(s) + '○'.repeat(3 - s);
+        document.getElementById(`stockNum${u}`).textContent = `${s} / 3`;
+        document.getElementById(`stockBox${u}`).classList.toggle('active-turn', state.turn === col && !state.gameOver);
+      });
+      const counts = countPieces(state.board, state.dims);
+      const capGrid = document.getElementById('capGrid');
+      capGrid.innerHTML = '';
+      MAJOR_TYPES.forEach(tp => {
+        const cur = counts[tp];
+        const max = CAPS[tp];
+        const item = document.createElement('div');
+        item.className = `cap-item ${cur > max ? 'over' : cur === max ? 'full' : ''}`;
+        item.innerHTML = `<div class="cap-icon">${ICONS.w[tp]}</div><div class="cap-val">${cur}/${max}</div>`;
+        capGrid.appendChild(item);
+      });
+    }
+
+    if (showRpRes) {
+      const fCount = { w: { king: 0, queen: 0 }, b: { king: 0, queen: 0 } };
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const p = state.board[r][c];
+          if (p && p.faction) fCount[p.color][p.faction]++;
+        }
+      }
+      document.getElementById('factionStatGrid').innerHTML = `
+        <div class="fstat-box king-side">
+          <strong style="color:#93c5fd;">${t('kingFaction')}</strong><br>
+          ${t('whiteShort')}: ${fCount.w.king}/3 · ${t('blackShort')}: ${fCount.b.king}/3
+        </div>
+        <div class="fstat-box queen-side">
+          <strong style="color:#fda4af;">${t('queenFaction')}</strong><br>
+          ${t('whiteShort')}: ${fCount.w.queen}/3 · ${t('blackShort')}: ${fCount.b.queen}/3
+        </div>
+      `;
+    }
+
+    renderLogs();
+
+    // Controls
+    document.getElementById('btnUndo').disabled = isOnline() || history.length === 0 || !!state.pendingRedeploy;
+    const resetBtn = document.getElementById('btnReset');
+    if (netMode === 'host') {
+      resetBtn.textContent = state.phase === 'playing' ? t('btnToLobby') : t('btnResetLobby');
+      resetBtn.disabled = false;
+    } else if (netMode === 'join') {
+      resetBtn.textContent = t('btnResign');
+      resetBtn.disabled = !isConnected || state.phase !== 'playing' || !!state.gameOver;
+    } else {
+      resetBtn.textContent = t('btnNewGame');
+      resetBtn.disabled = false;
+    }
+
+    renderInspector();
+    renderLegend();
+  }
+
+  /* =========================================================
+     11. OPTION MUTATION & EVENT BINDINGS
+     ========================================================= */
+  function setLanguage(newLang) {
+    if (lang === newLang) return;
+    lang = newLang;
+    try { localStorage.setItem('vchess6_lang', lang); } catch (e) {}
+    applyStaticLanguage();
+    render();
+    if (document.getElementById('rulesBackdrop').classList.contains('open')) openRulesModal();
+  }
+
+  document.getElementById('langKoBtn').onclick = () => setLanguage('ko');
+  document.getElementById('langEnBtn').onclick = () => setLanguage('en');
+
+  function applyOptionChange(mutator) {
+    if (isOnline() && !(netMode === 'host' && state.phase === 'lobby')) return;
+    const nextCfg = JSON.parse(JSON.stringify(state.config));
+    mutator(nextCfg);
+
+    if (netMode === 'host') {
+      state = createInitialState(nextCfg, 'lobby', state.hostColor);
+      state.ready = { w: false, b: false };
+      sendSync(null);
+      render();
+    } else {
+      state = createInitialState(nextCfg, 'playing', 'w');
+      history = [];
+      selectedSq = null;
+      inspectedSq = null;
+      selectedTransport = null;
+      currentLegalMoves = [];
+      choosingRedeploySquare = false;
+      redeployModalShownId = null;
+      lastTickTs = Date.now();
+      render();
+    }
+  }
+
+  document.getElementById('modeBtnClassic').onclick = () => applyOptionChange(c => { c.mode = 'classic'; });
+  document.getElementById('modeBtnVariant').onclick = () => applyOptionChange(c => { c.mode = 'variant'; });
+  document.getElementById('modeBtnRp').onclick = () => {
+    applyOptionChange(c => { c.mode = 'rp'; });
+    try { if (localStorage.getItem('vchess6_hide_rp') !== '1') openRulesModal(); } catch (e) {}
+  };
+
+  document.querySelectorAll('.size-btn').forEach(btn => {
+    btn.onclick = () => applyOptionChange(c => { c.boardSize = btn.dataset.size; });
+  });
+
+  document.getElementById('optStocksCaps').onchange = (e) => applyOptionChange(c => { c.variantOpts.stocksAndCaps = e.target.checked; });
+  document.getElementById('optQueenLimit').onchange = (e) => applyOptionChange(c => { c.variantOpts.queenLimit = e.target.checked; });
+  document.getElementById('optRookTransport').onchange = (e) => applyOptionChange(c => { c.variantOpts.rookTransport = e.target.checked; });
+  document.getElementById('optKnightBoost').onchange = (e) => applyOptionChange(c => { c.variantOpts.knightBoost = e.target.checked; });
+  document.getElementById('optBishopStep').onchange = (e) => applyOptionChange(c => { c.variantOpts.bishopStep = e.target.checked; });
+
+  document.getElementById('optRpKnight').onchange = (e) => applyOptionChange(c => { c.rpOpts.rpKnight = e.target.checked; });
+  document.getElementById('optRpRook').onchange = (e) => applyOptionChange(c => { c.rpOpts.rpRook = e.target.checked; });
+  document.getElementById('optRpBishop').onchange = (e) => applyOptionChange(c => { c.rpOpts.rpBishop = e.target.checked; });
+  document.getElementById('optRpFirstExempt').onchange = (e) => applyOptionChange(c => { c.rpOpts.firstMoveExempt = e.target.checked; });
+  document.getElementById('optRpEnemyRoyal').onchange = (e) => applyOptionChange(c => { c.rpOpts.enemyRoyal = e.target.checked; });
+
+  document.getElementById('btnReadyToggle').onclick = () => {
+    if (!isOnline() || !isConnected || state.phase !== 'lobby') return;
+    const myCol = getMyColor();
+    if (netMode === 'host') {
+      state.ready[myCol] = !state.ready[myCol];
+      checkLobbyStart();
+    } else {
+      conn.send({ type: 'READY_TOGGLE', ready: !state.ready[myCol] });
+    }
+  };
+
+  document.getElementById('btnSwapSides').onclick = () => {
+    if (netMode !== 'host' || state.phase !== 'lobby') return;
+    state.hostColor = state.hostColor === 'w' ? 'b' : 'w';
+    state.ready = { w: false, b: false };
+    flipped = (state.hostColor === 'b');
+    sendSync(null);
+    render();
+  };
+
+  document.getElementById('btnLobbyRules').onclick = openRulesModal;
+
+  function switchTab(mode) {
+    if (netMode === mode) return;
+    cleanupPeer();
+    netMode = mode;
+    flipped = false;
+
+    document.getElementById('tabLocal').classList.toggle('active', mode === 'local');
+    document.getElementById('tabHost').classList.toggle('active', mode === 'host');
+    document.getElementById('tabJoin').classList.toggle('active', mode === 'join');
+    document.getElementById('panelLocal').style.display = mode === 'local' ? 'block' : 'none';
+    document.getElementById('panelHost').style.display = mode === 'host' ? 'block' : 'none';
+    document.getElementById('panelJoin').style.display = mode === 'join' ? 'block' : 'none';
+    document.getElementById('hostSetup').style.display = 'block';
+    document.getElementById('hostActive').style.display = 'none';
+    document.getElementById('joinActive').style.display = 'none';
+
+    if (mode === 'local') {
+      connBadgeKey = 'connLocal';
+      updateConnBadge('');
+      const cfg = JSON.parse(JSON.stringify(state.config));
+      cfg.timeKey = document.getElementById('localTimeSelect').value;
+      state = createInitialState(cfg, 'playing', 'w');
+      history = [];
+      render();
+    } else if (mode === 'host') {
+      connBadgeKey = 'connPreHost';
+      updateConnBadge('');
+      state = createInitialState(state.config, 'lobby', 'w');
+      render();
+    } else {
+      connBadgeKey = 'connPreJoin';
+      updateConnBadge('');
+      state = createInitialState(state.config, 'lobby', 'w');
+      render();
+    }
+  }
+
+  document.getElementById('tabLocal').onclick = () => switchTab('local');
+  document.getElementById('tabHost').onclick = () => switchTab('host');
+  document.getElementById('tabJoin').onclick = () => switchTab('join');
+
+  document.getElementById('btnApplyLocalTime').onclick = () => {
+    const tk = document.getElementById('localTimeSelect').value;
+    applyOptionChange(c => { c.timeKey = tk; });
+    const lbl = tk === 'none' ? t('timeUnlimitedShort') : TIME_PRESETS[tk].label;
+    showToast(lang === 'ko' ? `시간 설정 적용: ${lbl}` : `Time control set: ${lbl}`);
+  };
+
+  document.getElementById('hostLiveTimeSelect').onchange = (e) => {
+    applyOptionChange(c => { c.timeKey = e.target.value; });
+  };
+
+  document.getElementById('btnCreateRoom').onclick = () => {
+    if (typeof Peer === 'undefined') {
+      showToast(lang === 'ko' ? 'PeerJS 로드 실패. 인터넷 연결을 확인하세요.' : 'Failed to load PeerJS. Check internet connection.');
+      return;
+    }
+    cleanupPeer();
+    const cfg = JSON.parse(JSON.stringify(state.config));
+    cfg.timeKey = document.getElementById('hostTimeSelect').value;
+    const code = generateRoomCode();
+    currentRoomCode = code;
+    state = createInitialState(cfg, 'lobby', 'w');
+    flipped = false;
+
+    connBadgeKey = 'connCreating';
+    updateConnBadge('wait');
+    peer = new Peer(PEER_PREFIX + code);
+
+    peer.on('open', () => {
+      document.getElementById('hostSetup').style.display = 'none';
+      document.getElementById('hostActive').style.display = 'block';
+      document.getElementById('hostRoomCode').textContent = code;
+      document.getElementById('hostLiveTimeSelect').value = cfg.timeKey;
+      connBadgeKey = 'connWaitingGuest';
+      updateConnBadge('wait');
+      saveHostBackup();
+      render();
+    });
+    peer.on('connection', (incoming) => {
+      if (conn && conn.open) {
+        const reject = () => {
+          try { incoming.send({ type: 'ROOM_FULL' }); } catch (e) {}
+          setTimeout(() => { try { incoming.close(); } catch (e) {} }, 150);
+        };
+        if (incoming.open) reject();
+        else incoming.on('open', reject);
+        showToast(lang === 'ko' ? '제3자의 난입 시도를 만석으로 차단했습니다.' : 'Blocked extra player (room full).');
+        return;
+      }
+      setupConnectionHandlers(incoming);
+    });
+    peer.on('error', () => {
+      connBadgeKey = 'connError';
+      updateConnBadge('err');
+      showToast(lang === 'ko' ? '방 생성 중 오류가 발생했습니다.' : 'Error creating room.');
+    });
+  };
+
+  function buildInviteUrl(code) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      return url.toString();
+    } catch (e) {
+      return `${window.location.origin}${window.location.pathname}?room=${code}`;
+    }
+  }
+
+  document.getElementById('btnCopyCode').onclick = () => {
+    if (!currentRoomCode) return;
+    navigator.clipboard.writeText(currentRoomCode)
+      .then(() => showToast(lang === 'ko' ? `방 코드 [${currentRoomCode}] 복사 완료!` : `Copied code [${currentRoomCode}]!`))
+      .catch(() => showToast(`Code: ${currentRoomCode}`));
+  };
+
+  document.getElementById('btnCopyInvite').onclick = () => {
+    if (!currentRoomCode) return;
+    const inviteUrl = buildInviteUrl(currentRoomCode);
+    navigator.clipboard.writeText(inviteUrl)
+      .then(() => showToast(lang === 'ko' ? '초대 링크 복사 완료! 링크만 누르면 바로 입장됩니다.' : 'Invite link copied! One click to join.'))
+      .catch(() => showToast(inviteUrl));
+  };
+
+  document.getElementById('btnCloseRoom').onclick = () => {
+    cleanupPeer();
+    document.getElementById('hostSetup').style.display = 'block';
+    document.getElementById('hostActive').style.display = 'none';
+    connBadgeKey = 'connClosed';
+    updateConnBadge('');
+    render();
+  };
+
+  function joinRoomByCode(rawCode) {
+    if (typeof Peer === 'undefined') {
+      showToast(lang === 'ko' ? 'PeerJS 로드 실패.' : 'PeerJS failed to load.');
+      return;
+    }
+    const raw = (rawCode || '').trim().toUpperCase();
+    if (raw.length < 4) {
+      showToast(lang === 'ko' ? '올바른 방 코드를 입력해 주세요.' : 'Please enter a valid room code.');
+      return;
+    }
+    if (netMode !== 'join') switchTab('join');
+    document.getElementById('joinCodeInput').value = raw;
+
+    cleanupPeer();
+    rejectedByFull = false;
+    currentRoomCode = raw;
+    connBadgeKey = 'connJoining';
+    updateConnBadge('wait');
+    peer = new Peer();
+
+    peer.on('open', () => {
+      const c = peer.connect(PEER_PREFIX + raw, { reliable: true });
+      setupConnectionHandlers(c);
+      document.getElementById('joinActive').style.display = 'block';
+      document.getElementById('joinedRoomLabel').textContent = `${t('lblRoomCode')}: ${raw}`;
+    });
+    peer.on('error', () => {
+      connBadgeKey = 'connJoinFailed';
+      updateConnBadge('err');
+      showToast(lang === 'ko' ? '방을 찾을 수 없거나 연결에 실패했습니다.' : 'Room not found or connection failed.');
+    });
+  }
+
+  document.getElementById('btnJoinRoom').onclick = () => {
+    joinRoomByCode(document.getElementById('joinCodeInput').value);
+  };
+
+  document.getElementById('joinCodeInput').onkeydown = (e) => {
+    if (e.key === 'Enter') joinRoomByCode(e.target.value);
+  };
+
+  document.getElementById('btnLeaveRoom').onclick = () => {
+    cleanupPeer();
+    document.getElementById('joinActive').style.display = 'none';
+    connBadgeKey = 'connLeft';
+    updateConnBadge('');
+    render();
+  };
+
+  document.getElementById('btnUndo').onclick = () => {
+    if (isOnline() || history.length === 0 || state.pendingRedeploy) return;
+    state = history.pop();
+    selectedSq = null; selectedTransport = null; currentLegalMoves = [];
+    render();
+  };
+
+  document.getElementById('btnFlip').onclick = () => { flipped = !flipped; render(); };
+  document.getElementById('btnSound').onclick = () => {
+    const on = SFX.toggle();
+    document.getElementById('btnSound').textContent = on ? t('btnSoundOn') : t('btnSoundOff');
+  };
+
+  document.getElementById('btnReset').onclick = () => {
+    if (netMode === 'join') {
+      if (!isConnected || state.phase !== 'playing' || state.gameOver) return;
+      const myCol = getMyColor();
+      const winCol = myCol === 'w' ? 'b' : 'w';
+      state.gameOver = { winnerColor: winCol, reasonKey: 'winResign' };
+      state.pendingRedeploy = null;
+      state.logs.push({ num: state.moveCount, kind: 'result', winnerColor: winCol, reasonKey: 'winResign', tags: [] });
+      SFX.gameover();
+      sendSync('gameover');
+      render();
+      return;
+    }
+    if (netMode === 'host') {
+      state = createInitialState(state.config, 'lobby', state.hostColor);
+      state.ready = { w: false, b: false };
+      selectedSq = null; choosingRedeploySquare = false; redeployModalShownId = null;
+      closeModal();
+      sendSync(null);
+      render();
+      return;
+    }
+    state = createInitialState(state.config, 'playing', 'w');
+    history = []; selectedSq = null; inspectedSq = null; selectedTransport = null; currentLegalMoves = [];
+    choosingRedeploySquare = false; redeployModalShownId = null;
+    closeModal();
+    render();
+  };
+
+  document.getElementById('btnToggleInspector').onclick = () => {
+    inspectorCollapsed = !inspectorCollapsed;
+    renderInspector();
+  };
+
+  document.getElementById('btnRules').onclick = openRulesModal;
+  document.getElementById('btnCloseRules').onclick = closeRulesModal;
+  document.getElementById('rulesBackdrop').onclick = (e) => { if (e.target === document.getElementById('rulesBackdrop')) closeRulesModal(); };
+
+  // Init
+  state = createInitialState(defaultConfig(), 'playing', 'w');
+  applyStaticLanguage();
+  startClockLoop();
+  render();
+
+  let autoRoomParam = null;
+  try {
+    autoRoomParam = new URLSearchParams(window.location.search).get('room');
+  } catch (e) {}
+
+  if (autoRoomParam && autoRoomParam.trim().length >= 4) {
+    joinRoomByCode(autoRoomParam);
+  } else {
+    try {
+      if (localStorage.getItem('vchess6_hide_variant') !== '1') openRulesModal();
+    } catch (e) {}
+  }
+})();
+</script>
+</body>
+</html>
